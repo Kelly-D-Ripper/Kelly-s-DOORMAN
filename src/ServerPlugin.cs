@@ -89,9 +89,9 @@ namespace KellysJOINCHECK
             catch(InvalidDataException){linkInline=null;}
             var pointer=HostModLinkProtocol.EncodePointer(hostLinks);
             linkPointer=pointer==null?null:new Advertisement(pointer,HostModLinkProtocol.Header);
-            Logger.LogInfo("Host mod links: "+hostLinks.Links.Length+" link(s) loaded from "+HostModLinks.FileName+" (digest "+hostLinks.Digest.Substring(0,12)+"). Inline frame "
-                +(linkInline==null?"too large":linkInline.Bytes+" bytes")+(linkPointer==null?"; no published copy.":"; published copy "+hostLinks.PublishedCopy+" ("+linkPointer.Bytes+" bytes)."));
-            if(linkInline==null&&linkPointer==null)Logger.LogWarning("Host mod links: the list is too large to advertise. Add a \"publishedCopy\" link.");
+            Logger.LogInfo("Host mod links: "+hostLinks.Links.Length+" link(s) loaded from "+HostModLinks.FileName+" (digest "+hostLinks.Digest.Substring(0,HostModLinks.ShortDigestLength)+"). Inline frame "
+                +(linkInline==null?"too large":linkInline.Bytes+" bytes")+(linkPointer==null?"; no published copy.":"; published copy "+HostModLinks.PublishedCopyAddress(hostLinks.PublishedCopy)+" ("+linkPointer.Bytes+" bytes). Keep that file identical in its links to this one."));
+            if(linkInline==null&&linkPointer==null)Logger.LogWarning("Host mod links: the list is too large to advertise. Add a \"publishedCopy\" repository link.");
         }
         // Once per completed inventory: tell the host which linked IDs this
         // server does not load, because clients will never ask for them.
@@ -113,9 +113,9 @@ namespace KellysJOINCHECK
             if(state==linkBudgetState)return;
             bool first=linkBudgetState.Length==0;linkBudgetState=state;
             if(state=="inline"){if(!first)Logger.LogInfo("Host mod links: the inline list fits the spare server-rule budget again.");return;}
-            if(state=="pointer")Logger.LogWarning("Host mod links: the inline list does not fit the spare server-rule budget ("+available+" bytes free); advertising the published copy instead.");
-            else if(linkPointer==null)Logger.LogWarning("Host mod links: not advertised; "+available+" spare server-rule bytes, inline list needs "+(linkInline?.Bytes.ToString()??"more than the transport limit")+". Add a \"publishedCopy\" link or shorten the list.");
-            else Logger.LogWarning("Host mod links: not advertised; "+available+" spare server-rule bytes, published-copy pointer needs "+linkPointer.Bytes+". Use a shorter published-copy link.");
+            if(state=="pointer"){if(linkInline!=null||!first)Logger.LogInfo("Host mod links: advertising the published-copy pointer ("+available+" spare server-rule bytes before it).");return;}
+            if(linkPointer==null)Logger.LogWarning("Host mod links: not advertised; "+available+" spare server-rule bytes, inline list needs "+(linkInline?.Bytes.ToString()??"more than the transport limit")+". Add a \"publishedCopy\" repository link.");
+            else Logger.LogWarning("Host mod links: not advertised; the "+linkPointer.Bytes+"-byte published-copy pointer does not fit beside the gameplay fingerprints ("+available+" spare server-rule bytes).");
         }
         private void Warn(string warning)
         {if(warnings.Add(warning))Logger.LogWarning(warning);}
@@ -191,16 +191,27 @@ namespace KellysJOINCHECK
             if(existing==null||string.IsNullOrEmpty(wire))return;
             ObserveWire(wire!);
             var value=Legacy(wire!);var fingerprints=fingerprintCache?.Get(wire!);var compact=fingerprintCache?.GetCompact(wire!);
-            int linkFloor=dedicatedLinks.Slots>0?HostModLinkProtocol.EmptyBytes(dedicatedLinks.Slots):0;
-            var budget=GameplayPublicationBudget.Select(existing,value,fingerprints,fingerprintCache?.BudgetUnavailable(wire!),dedicated.Slots,dedicatedFingerprints.Slots,compact,linkFloor);
-            if(value!=null&&budget.Legacy==null)Warn("Legacy compatibility details exceed the spare server-rule budget; updated clients use the complete gameplay inventory when available.");
+            // With a host file, the dml header key exists once published; count it
+            // (and any stale chunk keys) before choosing other frames.
+            int linkFloor=hostLinks!=null||dedicatedLinks.Slots>0?HostModLinkProtocol.EmptyBytes(dedicatedLinks.Slots):0;
+            var unavailable=fingerprintCache?.BudgetUnavailable(wire!);
+            var budget=GameplayPublicationBudget.Select(existing,value,fingerprints,unavailable,dedicated.Slots,dedicatedFingerprints.Slots,compact,linkFloor);
+            int linkAvailable=GameplayPublicationBudget.Limit-budget.Bytes+linkFloor;
+            bool legacyBefore=budget.Legacy!=null;
+            var links=HostModLinkBudget.Choose(budget,linkFloor,dedicatedLinks.Slots,linkInline,linkPointer,compact,out int displaceReserve);
+            if(displaceReserve>0)
+            {
+                var withPointer=GameplayPublicationBudget.Select(existing,null,fingerprints,unavailable,dedicated.Slots,dedicatedFingerprints.Slots,compact,displaceReserve);
+                if(HostModLinkBudget.Accepts(budget,withPointer,fingerprints,compact))budget=withPointer;else links=null;
+            }
+            if(legacyBefore&&budget.Legacy==null)Warn("Legacy compatibility details yield to the host mod link pointer; only older DOORMAN clients lose those details.");
+            else if(value!=null&&budget.Legacy==null)Warn("Legacy compatibility details exceed the spare server-rule budget; updated clients use the complete gameplay inventory when available.");
             if(fingerprints!=null&&!ReferenceEquals(budget.Fingerprints,fingerprints)&&!ReferenceEquals(budget.Fingerprints,compact))Warn("Exact gameplay fingerprints exceed the spare server-rule budget; complete verification unavailable.");
             if(budget.HasMarker!=dedicatedMarker)
             {SteamGameServer.SetKeyValue(GameplayPublicationBudget.Marker,budget.HasMarker?GameplayFingerprintPolicy.Scope:"");dedicatedMarker=budget.HasMarker;}
             PublishDedicated(dedicated,budget.Legacy,Protocol.Header,chunkKeys);
             PublishDedicated(dedicatedFingerprints,budget.Fingerprints,GameplayFingerprintProtocol.Header,fingerprintKeys);
-            var links=HostModLinkBudget.Select(GameplayPublicationBudget.Limit-budget.Bytes,linkFloor,dedicatedLinks.Slots,linkInline,linkPointer);
-            if(hostLinks!=null)WarnLinkBudget(links,GameplayPublicationBudget.Limit-budget.Bytes+linkFloor);
+            if(hostLinks!=null)WarnLinkBudget(links,linkAvailable);
             PublishDedicated(dedicatedLinks,links,HostModLinkProtocol.Header,linkKeys);
         }
         private static void PublishDedicated(PublicationState state,Advertisement? value,string header,string[] keys)

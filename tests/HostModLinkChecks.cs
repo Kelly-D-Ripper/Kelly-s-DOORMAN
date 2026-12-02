@@ -16,7 +16,7 @@ internal static class HostModLinkChecks
         "{\"id\":\"" + id + "\",\"github\":\"" + github + "\"}";
     private const string Chimera = "https://github.com/Aryx3D/Aryx-MC260-Chimera/releases/download/1.2.4/Aryx_MC260_Chimera_1.2.4.dll";
     private const string Su30 = "https://github.com/Owner/SolarSu30/releases/tag/v1.0.1";
-    private const string Raw = "https://raw.githubusercontent.com/Owner/Server-Links/main/DOORMAN-host-mod-links.json";
+    private const string Repo = "https://github.com/Owner/Server-Links";
 
     private static string SourceRoot([CallerFilePath] string file = "") => Path.GetDirectoryName(Path.GetDirectoryName(file))!;
     internal static void Run(Action<bool, string> check)
@@ -58,8 +58,8 @@ internal static class HostModLinkChecks
 
         // Digest depends only on the links: order, formatting, BOM and the
         // published-copy URL cannot change it.
-        var reordered = HostModLinks.Parse(B("﻿{\n  \"mods\": [" + Mod("kyleisred.nuclearoption.solarsu30", Su30) + ",\n" + Mod("aryx_cargoplane1", Chimera) + "],\n \"schema\": 1, \"publishedCopy\": \"" + Raw + "\" }"), new List<string>())!;
-        check(reordered.Digest == set.Digest && reordered.PublishedCopy == Raw, "digest ignores order, formatting, BOM and the published-copy URL");
+        var reordered = HostModLinks.Parse(B("﻿{\n  \"mods\": [" + Mod("kyleisred.nuclearoption.solarsu30", Su30) + ",\n" + Mod("aryx_cargoplane1", Chimera) + "],\n \"schema\": 1, \"publishedCopy\": \"" + Repo + "\" }"), new List<string>())!;
+        check(reordered.Digest == set.Digest && reordered.PublishedCopy == "Owner/Server-Links", "digest ignores order, formatting, BOM and the published-copy repository");
         check(HostModLinks.Parse(B(Json(Mod("aryx_cargoplane1", Chimera.Replace("1.2.4", "1.2.5")) + "," + Mod("kyleisred.nuclearoption.solarsu30", Su30))), new List<string>())!.Digest != set.Digest,
             "digest changes when a link changes");
 
@@ -95,14 +95,20 @@ internal static class HostModLinkChecks
         var many = HostModLinks.Parse(B(Json(string.Join(",", Enumerable.Range(0, 130).Select(i => Mod("id" + i, Chimera))))), notes);
         check(many != null && many.Links.Length == HostModLinks.MaxLinks && notes.Any(n => n.Contains("first 128 of 130")), "link count is bounded and truncation is reported");
 
-        // Published-copy URLs: GitHub raw/gist JSON over https only.
-        check(HostModLinks.PublishedCopyUrl(Raw) == Raw, "raw.githubusercontent.com JSON is an accepted published copy");
-        check(HostModLinks.PublishedCopyUrl("https://gist.githubusercontent.com/owner/abc123/raw/links.json").Length > 0, "gist raw JSON is an accepted published copy");
-        foreach (var bad in new[] { "http://raw.githubusercontent.com/O/R/main/a.json", "https://github.com/O/R/blob/main/a.json",
-            "https://raw.githubusercontent.com/O/R/main/a.txt", "https://raw.githubusercontent.com/O/R/main/a.json?token=1",
-            "https://user@raw.githubusercontent.com/O/R/main/a.json", "https://raw.githubusercontent.com:8443/O/R/main/a.json",
-            "https://example.com/O/R/main/a.json", "https://raw.githubusercontent.com/a.json", "" })
-            check(HostModLinks.PublishedCopyUrl(bad) == "", "published copy rejected: " + bad);
+        // Published copy: a plain GitHub repository whose default branch holds
+        // the file under its standard name; clients derive the raw address.
+        check(HostModLinks.PublishedRepository(Repo) == "Owner/Server-Links" && HostModLinks.PublishedRepository(Repo + ".git") == "Owner/Server-Links"
+            && HostModLinks.PublishedRepository("https://github.com/Owner/Server-Links/releases") == "Owner/Server-Links",
+            "a GitHub repository link names the published copy");
+        check(HostModLinks.PublishedCopyAddress("Owner/Server-Links") == "https://raw.githubusercontent.com/Owner/Server-Links/HEAD/DOORMAN-host-mod-links.json"
+            && HostModLinks.PublishedCopyAddress("bad") == "", "clients fetch the default branch's standard file");
+        string longest = "https://github.com/" + new string('o', 39) + "/" + new string('r', 29);
+        check(HostModLinks.PublishedRepository(longest).Length == 69 && HostModLinks.PublishedRepository(longest + "r") == "",
+            "a repository name must fit the 96-character pointer value");
+        foreach (var bad in new[] { "https://raw.githubusercontent.com/O/R/main/DOORMAN-host-mod-links.json", "https://gist.githubusercontent.com/o/abc/raw/links.json",
+            "https://github.com/O/R/blob/main/DOORMAN-host-mod-links.json", "https://github.com/O/R/releases/tag/v1", Chimera, "http://github.com/O/R",
+            "https://github.com/O/R?x=1", "https://example.com/O/R", "O/R", "" })
+            check(HostModLinks.PublishedRepository(bad) == "", "published copy rejected: " + bad);
         notes.Clear();
         var badPointer = HostModLinks.Parse(B(Json(Mod("a", Chimera), ",\"publishedCopy\":\"https://example.com/a.json\"")), notes);
         check(badPointer != null && badPointer.PublishedCopy == "" && notes.Single().Contains("publishedCopy"), "an invalid published copy is ignored, not fatal");
@@ -114,7 +120,7 @@ internal static class HostModLinkChecks
         check(inline.Where(p => p.Key != HostModLinkProtocol.Header).All(p => p.Value.Length <= HostModLinkProtocol.ChunkSize && HostModLinkProtocol.IsKey(p.Key)),
             "inline chunks fit the client's 96-character rule cache");
         var decoded = HostModLinkProtocol.Decode(Reader(inline));
-        check(decoded?.Inline != null && decoded.Inline.Digest == set.Digest && decoded.Inline.Payload == set.Payload && decoded.PublishedCopy == "",
+        check(decoded?.Inline != null && decoded.Inline.Digest == set.Digest && decoded.Inline.Payload == set.Payload && decoded.PublishedRepository == "",
             "inline host links decode to the identical canonical set");
 
         // Tampering, truncation and mixed generations are rejected.
@@ -127,7 +133,7 @@ internal static class HostModLinkChecks
         int reads = 0;
         string Flipping(string key) { if (key == HostModLinkProtocol.Header && reads++ > 0) return "1:1:" + new string('0', 64); return inline.TryGetValue(key, out var v) ? v : ""; }
         check(HostModLinkProtocol.Decode(Flipping) == null, "a header that changes during the read is rejected");
-        foreach (var header in new[] { "", "2:1:" + set.Digest, "1:0:" + set.Digest, "1:01:" + set.Digest, "1:33:" + set.Digest, "1:1:" + set.Digest.ToUpperInvariant(), "1:1" })
+        foreach (var header in new[] { "", "2:1:" + set.Digest, "u:1:" + set.Digest, "1:0:" + set.Digest, "1:01:" + set.Digest, "1:33:" + set.Digest, "1:1:" + set.Digest.ToUpperInvariant(), "1:1" })
         {
             var frame = new Dictionary<string, string>(inline) { [HostModLinkProtocol.Header] = header };
             check(HostModLinkProtocol.Decode(Reader(frame)) == null, "malformed header rejected: " + header);
@@ -145,35 +151,87 @@ internal static class HostModLinkChecks
             "invalid repositories and tags are rejected");
 
         // Pointer frame and published copy verification.
-        var pointed = HostModLinks.Parse(B(Json(Mod("aryx_cargoplane1", Chimera) + "," + Mod("kyleisred.nuclearoption.solarsu30", Su30), ",\"publishedCopy\":\"" + Raw + "\"")), new List<string>())!;
+        var pointed = HostModLinks.Parse(B(Json(Mod("aryx_cargoplane1", Chimera) + "," + Mod("kyleisred.nuclearoption.solarsu30", Su30), ",\"publishedCopy\":\"" + Repo + "\"")), new List<string>())!;
         var pointer = HostModLinkProtocol.EncodePointer(pointed)!;
         check(HostModLinkProtocol.EncodePointer(set) == null, "no pointer without a published copy");
+        check(pointer.Count == 1 && pointer[HostModLinkProtocol.Header] == "g:Owner/Server-Links:" + set.Digest.Substring(0, 24),
+            "the pointer is one value: repository and 96-bit digest prefix");
         var pointerRead = HostModLinkProtocol.Decode(Reader(pointer));
-        check(pointerRead != null && pointerRead.Inline == null && pointerRead.PublishedCopy == Raw && pointerRead.Digest == set.Digest,
-            "pointer frame carries the published copy URL and payload digest");
-        check(pointer.Where(p => p.Key != HostModLinkProtocol.Header).All(p => p.Value.Length <= HostModLinkProtocol.ChunkSize), "pointer URL is chunked for the client cache");
-        var unsafePointer = HostModLinkProtocol.EncodePointer(pointed)!;
-        unsafePointer[HostModLinkProtocol.Key(0)] = unsafePointer[HostModLinkProtocol.Key(0)].Replace("raw.githubusercontent.com", "raw.example.org.example");
-        check(HostModLinkProtocol.Decode(Reader(unsafePointer)) == null, "a pointer to a non-GitHub host is rejected by clients");
+        check(pointerRead != null && pointerRead.Inline == null && pointerRead.PublishedRepository == "Owner/Server-Links" && pointerRead.Digest == set.Digest.Substring(0, 24)
+            && pointerRead.PublishedCopyAddress == HostModLinks.PublishedCopyAddress("Owner/Server-Links"),
+            "pointer frame decodes to the repository and digest prefix");
+        foreach (var header in new[] { "g:Owner/Server-Links:" + set.Digest, "g:Owner/Server-Links:" + set.Digest.Substring(0, 23), "g:Owner/Server-Links:" + set.Digest.Substring(0, 24).ToUpperInvariant(),
+            "g:-bad/Repo:" + set.Digest.Substring(0, 24), "g:Owner/Server-Links/x:" + set.Digest.Substring(0, 24), "g:Owner:" + set.Digest.Substring(0, 24),
+            "g:" + new string('o', 39) + "/" + new string('r', 31) + ":" + set.Digest.Substring(0, 24), "g:Owner/Server-Links" })
+            check(HostModLinkProtocol.Decode(Reader(new Dictionary<string, string> { [HostModLinkProtocol.Header] = header })) == null, "malformed pointer rejected: " + header);
         string uploaded = "{ \"schema\": 1, \"mods\": [" + Mod("kyleisred.nuclearoption.solarsu30", Su30) + ", " + Mod("aryx_cargoplane1", Chimera) + "], \"publishedCopy\": \"\" }";
-        check(HostModLinks.FromPublishedCopy(B(uploaded), pointerRead!.Digest)?.Digest == set.Digest, "the host's file uploaded unchanged or reformatted verifies against the advertised digest");
+        check(HostModLinks.FromPublishedCopy(B(uploaded), pointerRead!.Digest)?.Digest == set.Digest, "the host's file uploaded unchanged or reformatted verifies against the pointer");
+        check(HostModLinks.FromPublishedCopy(B(uploaded), set.Digest)?.Digest == set.Digest, "a full digest also verifies a published copy");
         check(HostModLinks.FromPublishedCopy(B(uploaded.Replace("v1.0.1", "v1.0.2")), pointerRead.Digest) == null, "a stale or altered published copy is rejected");
-        check(HostModLinks.FromPublishedCopy(B("not json"), pointerRead.Digest) == null && HostModLinks.FromPublishedCopy(B(uploaded), "x") == null,
-            "unreadable copies and malformed digests are rejected");
+        check(HostModLinks.FromPublishedCopy(B("not json"), pointerRead.Digest) == null && HostModLinks.FromPublishedCopy(B(uploaded), "x") == null
+            && HostModLinks.FromPublishedCopy(B(uploaded), set.Digest.Substring(0, 12)) == null,
+            "unreadable copies and malformed or too-short digests are rejected");
 
-        // Rule-budget priority: links never displace fingerprints.
+        // Rule-budget priority: fingerprints, then the pointer, then legacy
+        // details, then the inline list.
         var inlineAd = new Advertisement(inline, HostModLinkProtocol.Header);
         var pointerAd = new Advertisement(pointer, HostModLinkProtocol.Header);
-        check(HostModLinkBudget.Select(inlineAd.Bytes, 0, 0, inlineAd, pointerAd) == inlineAd, "inline links are preferred when they fit");
-        check(HostModLinkBudget.Select(inlineAd.Bytes - 1, 0, 0, inlineAd, pointerAd) == (pointerAd.Bytes <= inlineAd.Bytes - 1 ? pointerAd : null), "the pointer is used when inline links do not fit");
-        check(HostModLinkBudget.Select(Math.Min(inlineAd.Bytes, pointerAd.Bytes) - 1, 0, 0, inlineAd, pointerAd) == null, "nothing is advertised when neither frame fits");
-        check(HostModLinkBudget.Select(-500, 0, 0, inlineAd, pointerAd) == null, "an over-full rule budget publishes no links");
-        int floor = HostModLinkProtocol.EmptyBytes(4);
-        check(floor == 3 + 4 * 5 && HostModLinkBudget.Select(inlineAd.ReservedBytes(4) - floor, floor, 4, inlineAd, null) == inlineAd
-            && HostModLinkBudget.Select(inlineAd.ReservedBytes(4) - floor - 1, floor, 4, inlineAd, null) == null,
-            "stale link slots are counted exactly once");
-        var game = new Dictionary<string, string> { ["mi"] = new string('m', 1000) };
         var fingerprints = new Advertisement(new Dictionary<string, string> { ["gfp"] = "3:1:" + new string('a', 64), ["gfp00"] = new string('f', 96) }, GameplayFingerprintProtocol.Header);
+        var legacy = new Advertisement(new Dictionary<string, string> { ["kjc"] = "1:3", ["kjc00"] = new string('k', 96), ["kjc01"] = new string('k', 96), ["kjc02"] = new string('k', 92) });
+        var compactFp = new Advertisement(new Dictionary<string, string> { ["gfp"] = "3:1:" + new string('c', 64), ["gfp00"] = new string('c', 30) }, GameplayFingerprintProtocol.Header);
+        GameplayPublicationBudget Pick(Dictionary<string, string> g, Advertisement? details, int reserved, Advertisement? compactFrame = null) =>
+            GameplayPublicationBudget.Select(g, details, fingerprints, null, 0, 0, compactFrame, reserved);
+        Dictionary<string, string> Game(int bytes) => new Dictionary<string, string> { ["mi"] = new string('m', bytes - 2) };
+        // Game rules sized so that fingerprints + legacy leave exactly `spare` bytes (header floor 3).
+        int baseline = Pick(Game(2), legacy, 3).Bytes - 2;
+        Dictionary<string, string> Spare(int spare) => Game(GameplayPublicationBudget.Limit - baseline - spare);
+        Advertisement? Choose(int spare, Advertisement? withInline, Advertisement? withPointer, out GameplayPublicationBudget chosen)
+        {
+            var g = Spare(spare);
+            chosen = Pick(g, legacy, 3, compactFp);
+            return Resolve(ref chosen, g, compactFp, withInline, withPointer);
+        }
+        // Mirrors ServerPlugin.AdvertiseDedicated.
+        Advertisement? Resolve(ref GameplayPublicationBudget chosen, Dictionary<string, string> g, Advertisement? compactFrame, Advertisement? withInline, Advertisement? withPointer)
+        {
+            var selected = HostModLinkBudget.Choose(chosen, 3, 0, withInline, withPointer, compactFrame, out int displace);
+            if (displace > 0)
+            {
+                var after = Pick(g, null, displace, compactFrame);
+                if (HostModLinkBudget.Accepts(chosen, after, fingerprints, compactFrame)) chosen = after; else selected = null;
+            }
+            return selected;
+        }
+        check(Choose(inlineAd.Bytes - 3, inlineAd, pointerAd, out var b1) == inlineAd && b1.Legacy == legacy, "inline links are preferred when they fit the spare bytes");
+        check(Choose(pointerAd.Bytes - 3, inlineAd, pointerAd, out var b2) == pointerAd && b2.Legacy == legacy, "the pointer uses spare bytes when the inline list does not fit");
+        check(Choose(35, inlineAd, pointerAd, out var b3) == pointerAd && b3.Legacy == null && b3.Fingerprints == fingerprints && b3.Bytes <= GameplayPublicationBudget.Limit,
+            "with today's 35 spare bytes the pointer displaces legacy details, never fingerprints");
+        check(Choose(35, inlineAd, null, out var b4) == null && b4.Legacy == legacy, "the inline list never displaces legacy details");
+        // Legacy details kept with only a compact frame: dropping them for the
+        // pointer may restore the full frame, never lose the compact one.
+        var squeezed = Spare(-40);
+        var withCompact = Pick(squeezed, legacy, 3, compactFp);
+        check(withCompact.Legacy == legacy && withCompact.Fingerprints == compactFp
+            && Resolve(ref withCompact, squeezed, compactFp, inlineAd, pointerAd) == pointerAd
+            && withCompact.Legacy == null && withCompact.Fingerprints == fingerprints, "the pointer replaces legacy details and verification gets no worse");
+        // Incomplete inventory (no compact frame): legacy details are then the
+        // only gameplay information and are never traded for the pointer.
+        var incomplete = Spare(-159); // legacy details alone leave 10 spare bytes
+        var legacyOnly = Pick(incomplete, legacy, 3);
+        check(legacyOnly.Legacy == legacy && legacyOnly.Fingerprints == null
+            && Resolve(ref legacyOnly, incomplete, null, inlineAd, pointerAd) == null && legacyOnly.Legacy == legacy,
+            "without usable fingerprints, legacy details outrank the pointer");
+        // A legacy frame too small to make room: the full fingerprint frame
+        // is never downgraded to compact for the pointer.
+        var tinyLegacy = new Advertisement(new Dictionary<string, string> { ["kjc"] = "1:1", ["kjc00"] = "kk" });
+        var full = Game(GameplayPublicationBudget.Limit - (Pick(Game(2), tinyLegacy, 3, compactFp).Bytes - 2));
+        var keepFull = Pick(full, tinyLegacy, 3, compactFp);
+        check(keepFull.Legacy == tinyLegacy && keepFull.Fingerprints == fingerprints
+            && Resolve(ref keepFull, full, compactFp, null, pointerAd) == null
+            && keepFull.Fingerprints == fingerprints && keepFull.Legacy == tinyLegacy, "the pointer never downgrades full fingerprints to compact");
+        check(HostModLinkProtocol.EmptyBytes(4) == 3 + 4 * 5, "an emptied link frame is costed as its header plus stale chunk keys");
+        var game = new Dictionary<string, string> { ["mi"] = new string('m', 1000) };
+        int floor = HostModLinkProtocol.EmptyBytes(4);
         var free = GameplayPublicationBudget.Select(game, null, fingerprints, null, 0, 0);
         var reserved = GameplayPublicationBudget.Select(game, null, fingerprints, null, 0, 0, null, floor);
         check(free.Fingerprints == fingerprints && reserved.Fingerprints == fingerprints && reserved.Bytes == free.Bytes + floor,
@@ -193,13 +251,15 @@ internal static class HostModLinkChecks
             "host-link keys are exactly dml and dml00-dml31");
 
         // Transport sizes for the record (inline grows with entries; the pointer does not).
-        foreach (int count in new[] { 1, 3, 6, 12 })
+        foreach (int count in new[] { 1, 3, 6, 13, 128 })
         {
             var sample = HostModLinks.Parse(B(Json(string.Join(",", Enumerable.Range(0, count).Select(i =>
                 Mod("aryx_content_" + i, "https://github.com/Aryx3D/Aryx-Mod-" + i + "/releases/download/1." + i + ".0/Aryx_Mod_" + i + "_1." + i + ".0.dll"))),
-                ",\"publishedCopy\":\"" + Raw + "\"")), new List<string>())!;
-            Console.WriteLine("Host mod links: " + count + " link(s) -> inline " + new Advertisement(HostModLinkProtocol.EncodeInline(sample), HostModLinkProtocol.Header).Bytes
-                + " bytes, pointer " + new Advertisement(HostModLinkProtocol.EncodePointer(sample)!, HostModLinkProtocol.Header).Bytes + " bytes.");
+                ",\"publishedCopy\":\"" + Repo + "\"")), new List<string>())!;
+            Dictionary<string, string>? inlineFrame = null;
+            try { inlineFrame = HostModLinkProtocol.EncodeInline(sample); } catch (InvalidDataException) { }
+            Console.WriteLine("Host mod links: " + count + " link(s) -> inline " + (inlineFrame == null ? "too large" : new Advertisement(inlineFrame, HostModLinkProtocol.Header).Bytes + " bytes")
+                + ", pointer " + new Advertisement(HostModLinkProtocol.EncodePointer(sample)!, HostModLinkProtocol.Header).Bytes + " bytes.");
         }
     }
 

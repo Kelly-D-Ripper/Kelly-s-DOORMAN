@@ -28,6 +28,8 @@ namespace KellysJOINCHECK
     internal sealed class HostModLinkFile
     {
         [DataMember(Name="schema")] public int Schema=0;
+        // A https://github.com/Owner/Repo link whose default branch holds this
+        // same file, named DOORMAN-host-mod-links.json, in its top folder.
         [DataMember(Name="publishedCopy")] public string PublishedCopy="";
         [DataMember(Name="mods")] public HostModLinkFileEntry[] Mods=Array.Empty<HostModLinkFileEntry>();
     }
@@ -43,8 +45,9 @@ namespace KellysJOINCHECK
     {
         internal readonly HostModLink[] Links;
         // Canonical text covering only the links, never the published-copy
-        // URL or file formatting. Its SHA-256 binds inline and published copies.
+        // repository or file formatting. Its SHA-256 binds inline and published copies.
         internal readonly string Payload,Digest;
+        // "Owner/Repo" holding the published copy, or empty.
         internal readonly string PublishedCopy;
         internal HostModLinkSet(HostModLink[] links,string publishedCopy)
         {
@@ -62,7 +65,10 @@ namespace KellysJOINCHECK
     {
         internal const string FileName="DOORMAN-host-mod-links.json";
         internal const string PayloadHeader="dml1";
-        internal const int Schema=1,MaxLinks=128,MaxFileBytes=65536,MaxPayloadBytes=32768,MaxUrl=512;
+        internal const int Schema=1,MaxLinks=128,MaxFileBytes=65536,MaxPayloadBytes=32768;
+        // The pointer carries a digest prefix: 96 bits still makes a forged or
+        // stale copy that matches it impractical, and keeps the frame short.
+        internal const int ShortDigestLength=24;
         private static readonly UTF8Encoding utf8=new UTF8Encoding(false,true);
 
         // Server startup only. A missing file is the normal "feature off" state
@@ -102,8 +108,8 @@ namespace KellysJOINCHECK
             string published="";
             if(!string.IsNullOrEmpty(file.PublishedCopy))
             {
-                published=PublishedCopyUrl(file.PublishedCopy);
-                if(published.Length==0)notes.Add("\"publishedCopy\" must be an https://raw.githubusercontent.com or https://gist.githubusercontent.com .json link without a query; it was ignored.");
+                published=PublishedRepository(file.PublishedCopy);
+                if(published.Length==0)notes.Add("\"publishedCopy\" must be a https://github.com/Owner/Repository link (repository name up to 69 characters) whose default branch holds this file as "+FileName+"; it was ignored.");
             }
             var entries=file.Mods??Array.Empty<HostModLinkFileEntry>();
             if(entries.Length>MaxLinks)notes.Add("Only the first "+MaxLinks.ToString(CultureInfo.InvariantCulture)+" of "+entries.Length.ToString(CultureInfo.InvariantCulture)+" mod links are used.");
@@ -132,12 +138,12 @@ namespace KellysJOINCHECK
         }
 
         // A client accepts a fetched published copy only if its links produce
-        // exactly the digest the server advertised.
+        // the digest the server advertised (full, or the pointer's prefix).
         internal static HostModLinkSet? FromPublishedCopy(byte[] bytes,string digest)
         {
-            if(bytes==null||!Hex(digest))return null;
+            if(bytes==null||!(Hex(digest)||ShortHex(digest)))return null;
             var set=Parse(bytes,new List<string>());
-            return set!=null&&set.Digest==digest?set:null;
+            return set!=null&&set.Digest.StartsWith(digest,StringComparison.Ordinal)?set:null;
         }
 
         // Strict reader for the advertised canonical payload: sorted, unique
@@ -165,15 +171,20 @@ namespace KellysJOINCHECK
             catch(InvalidDataException){return null;}
         }
 
-        internal static string PublishedCopyUrl(string? text)
+        // "Owner/Repo" from a plain repository link, or empty. The repository
+        // must fit the one-value pointer frame read by clients.
+        internal static string PublishedRepository(string? text)
         {
-            if(string.IsNullOrWhiteSpace(text)||text!.Length>MaxUrl||!Uri.TryCreate(text.Trim(),UriKind.Absolute,out var uri))return "";
-            if(uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0)return "";
-            if(!uri.Host.Equals("raw.githubusercontent.com",StringComparison.OrdinalIgnoreCase)&&!uri.Host.Equals("gist.githubusercontent.com",StringComparison.OrdinalIgnoreCase))return "";
-            if(!uri.AbsolutePath.EndsWith(".json",StringComparison.OrdinalIgnoreCase)||uri.AbsolutePath.Contains("/../")||uri.AbsolutePath.Trim('/').Split('/').Length<3)return "";
-            string canonical=uri.AbsoluteUri;
-            return canonical.Length<=MaxUrl&&canonical.All(c=>c>' '&&c<0x7f)?canonical:"";
+            HostModLink link;
+            try{link=ParseGitHub(text??"");}
+            catch(InvalidDataException){return "";}
+            if(link.Tag.Length!=0||link.Asset.Length!=0)return "";
+            return HostModLinkProtocol.PointerHeader(link.Repository,new string('0',ShortDigestLength)).Length<=HostModLinkProtocol.ChunkSize?link.Repository:"";
         }
+        // Where clients fetch the published copy: the top folder of the
+        // repository's default branch, always with the standard file name.
+        internal static string PublishedCopyAddress(string repository)
+            =>ValidRepository(repository)?"https://raw.githubusercontent.com/"+repository+"/HEAD/"+FileName:"";
 
         // IDs the host linked that this server has not loaded. Clients only
         // ask for links to content the server's fingerprints require.
@@ -220,7 +231,9 @@ namespace KellysJOINCHECK
             if(link.Asset.Length>160||link.Asset.Any(c=>char.IsControl(c)||c=='/'||c=='\\'||c==':')||link.Asset!=link.Asset.Trim())return false;
             return link.Asset.Length==0||link.Tag.Length>0;
         }
-        internal static bool Hex(string? text)=>text!=null&&text.Length==64&&text.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
+        internal static bool Hex(string? text)=>text!=null&&text.Length==64&&text.All(HexDigit);
+        internal static bool ShortHex(string? text)=>text!=null&&text.Length==ShortDigestLength&&text.All(HexDigit);
+        private static bool HexDigit(char c)=>c>='0'&&c<='9'||c>='a'&&c<='f';
         internal static string Sha256(byte[] bytes)
         {
             using var sha=SHA256.Create();
@@ -231,13 +244,19 @@ namespace KellysJOINCHECK
     internal sealed class HostModLinkAdvertisement
     {
         internal HostModLinkSet? Inline;
-        internal string PublishedCopy="",Digest="";
+        // Pointer frames: "Owner/Repo" and the 24-hex digest prefix. Inline
+        // frames: the full digest.
+        internal string PublishedRepository="",Digest="";
+        internal string PublishedCopyAddress=>HostModLinks.PublishedCopyAddress(PublishedRepository);
     }
 
     // Wire format, published after (and never instead of) fingerprints:
-    //   dml   = "1:<chunks>:<sha256>"  inline: chunks are base64(deflate(payload))
-    //           "u:<chunks>:<sha256>"  pointer: chunks are the published-copy URL
-    //   dml00..dml31 = 96-character chunks; the header is written last.
+    //   dml   = "1:<chunks>:<sha256>"    inline: dml00..dml31 hold 96-character
+    //                                     chunks of base64(deflate(payload));
+    //                                     the header is written last.
+    //           "g:<Owner/Repo>:<hex24>"  pointer, header only: the published
+    //                                     copy is the repository's default-branch
+    //                                     DOORMAN-host-mod-links.json.
     // The digest is always over the canonical payload, so a client verifies an
     // inline frame and a fetched published copy in exactly the same way.
     internal static class HostModLinkProtocol
@@ -267,7 +286,13 @@ namespace KellysJOINCHECK
             return Frame("1",Convert.ToBase64String(stream.ToArray()),set.Digest);
         }
         public static Dictionary<string,string>? EncodePointer(HostModLinkSet set)
-            =>set.PublishedCopy.Length==0?null:Frame("u",set.PublishedCopy,set.Digest);
+        {
+            if(set.PublishedCopy.Length==0)return null;
+            string header=PointerHeader(set.PublishedCopy,set.Digest.Substring(0,HostModLinks.ShortDigestLength));
+            if(header.Length>ChunkSize)return null;
+            return new Dictionary<string,string>(StringComparer.Ordinal){{Header,header}};
+        }
+        internal static string PointerHeader(string repository,string shortDigest)=>"g:"+repository+":"+shortDigest;
         private static Dictionary<string,string> Frame(string kind,string body,string digest)
         {
             int count=(body.Length+ChunkSize-1)/ChunkSize;
@@ -286,7 +311,10 @@ namespace KellysJOINCHECK
                 string header=read(Header)??"";
                 if(header.Length==0||header.Length>127)return null;
                 var frame=header.Split(':');
-                if(frame.Length!=3||frame[0]!="1"&&frame[0]!="u"||!int.TryParse(frame[1],NumberStyles.None,CultureInfo.InvariantCulture,out int count)
+                if(frame.Length==3&&frame[0]=="g")
+                    return header.Length<=ChunkSize&&HostModLinks.ValidRepository(frame[1])&&HostModLinks.ShortHex(frame[2])
+                        ?new HostModLinkAdvertisement {PublishedRepository=frame[1],Digest=frame[2]}:null;
+                if(frame.Length!=3||frame[0]!="1"||!int.TryParse(frame[1],NumberStyles.None,CultureInfo.InvariantCulture,out int count)
                     ||count<1||count>MaxChunks||frame[1]!=count.ToString(CultureInfo.InvariantCulture)||!HostModLinks.Hex(frame[2]))return null;
                 var body=new StringBuilder();
                 for(int i=0;i<count;i++)
@@ -297,11 +325,6 @@ namespace KellysJOINCHECK
                 }
                 // A changed header means the chunks may mix two generations.
                 if(read(Header)!=header)return null;
-                if(frame[0]=="u")
-                {
-                    string url=body.ToString();
-                    return HostModLinks.PublishedCopyUrl(url)==url?new HostModLinkAdvertisement {PublishedCopy=url,Digest=frame[2]}:null;
-                }
                 byte[] compressed=Convert.FromBase64String(body.ToString());
                 if(Convert.ToBase64String(compressed)!=body.ToString())return null;
                 using var input=new MemoryStream(compressed);

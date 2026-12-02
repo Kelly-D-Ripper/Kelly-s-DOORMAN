@@ -115,17 +115,37 @@ namespace KellysJOINCHECK
     }
     internal static class HostModLinkBudget
     {
-        // Host links have the lowest priority. They use only the rule bytes
-        // left after fingerprints and legacy details, never displacing them.
-        // floor is what the link keys already occupy (and the fingerprint
-        // budget reserved); the inline list wins over the published pointer.
-        internal static Advertisement? Select(int spare,int floor,int slots,Advertisement? inline,Advertisement? pointer)
+        // Rule priority: exact gameplay fingerprints, then the short published-
+        // copy pointer, then legacy details (older clients only), then the
+        // inline list, which uses only bytes nothing else needs.
+        // budget was selected with floor reserved (bytes the link keys already
+        // occupy). Returns the frame that fits the spare bytes. When only the
+        // pointer would fit by displacing legacy details, it returns the pointer
+        // and sets displaceReserve: the caller re-selects WITHOUT legacy details
+        // with that reservation and keeps the pointer only if Accepts() agrees.
+        internal static Advertisement? Choose(GameplayPublicationBudget budget,int floor,int slots,Advertisement? inline,Advertisement? pointer,Advertisement? compact,out int displaceReserve)
         {
-            int available=spare+Math.Max(0,floor);
+            displaceReserve=0;
+            int available=GameplayPublicationBudget.Limit-budget.Bytes+Math.Max(0,floor);
             if(inline!=null&&inline.ReservedBytes(slots)<=available)return inline;
-            if(pointer!=null&&pointer.ReservedBytes(slots)<=available)return pointer;
-            return null;
+            if(pointer==null)return null;
+            int need=pointer.ReservedBytes(slots);
+            if(need<=available)return pointer;
+            // compact exists only for a complete inventory. Without it, legacy
+            // details outrank partial fingerprints, so they also outrank the pointer.
+            if(budget.Legacy==null||compact==null)return null;
+            displaceReserve=need;
+            return pointer;
         }
+        // Dropping legacy details for the pointer must leave gameplay
+        // verification at least as complete (full frame > compact hash > none).
+        internal static bool Accepts(GameplayPublicationBudget before,GameplayPublicationBudget after,Advertisement? full,Advertisement? compact)
+        {
+            int rank=Rank(after.Fingerprints,full,compact);
+            return rank>0&&rank>=Rank(before.Fingerprints,full,compact)&&after.HasMarker&&after.Bytes<=GameplayPublicationBudget.Limit;
+        }
+        private static int Rank(Advertisement? value,Advertisement? full,Advertisement? compact)
+            =>value!=null&&ReferenceEquals(value,full)?2:value!=null&&ReferenceEquals(value,compact)?1:0;
     }
     internal sealed class AdvertisementCache
     {
