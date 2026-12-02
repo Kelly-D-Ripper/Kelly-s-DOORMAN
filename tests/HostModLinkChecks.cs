@@ -276,6 +276,7 @@ internal static class HostModLinkChecks
 
         ContentSources(check);
         ModSources(check, set);
+        PublishedFetch(check, set);
 
         // Transport sizes for the record (inline grows with entries; the pointer does not).
         foreach (int count in new[] { 1, 3, 6, 13, 128 })
@@ -294,6 +295,41 @@ internal static class HostModLinkChecks
         var f15Hashed = new HostModLinkSet(new[] { new HostModLink { Id = "local.f15ex.mtd", Repository = "Cola-Kerman/F-15EX-SMTD", Tag = "1.0.25", Asset = "F15EX.MTD_v1.0.25.7z", Password = "0123456789abcdef", Sha256 = new string('4', 64) } }, "");
         Console.WriteLine("Host mod links: F-15EX with password -> inline " + new Advertisement(HostModLinkProtocol.EncodeInline(f15Only), HostModLinkProtocol.Header).Bytes
             + " bytes; with its DLL hash " + new Advertisement(HostModLinkProtocol.EncodeInline(f15Hashed), HostModLinkProtocol.Header).Bytes + " bytes.");
+    }
+
+    private sealed class CopyHandler : System.Net.Http.HttpMessageHandler
+    {
+        internal byte[] Body = Array.Empty<byte>();
+        internal System.Net.HttpStatusCode Status = System.Net.HttpStatusCode.OK;
+        internal readonly List<string> Urls = new List<string>();
+        protected override System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken token)
+        {
+            Urls.Add(request.RequestUri!.AbsoluteUri);
+            return System.Threading.Tasks.Task.FromResult(new System.Net.Http.HttpResponseMessage(Status) { Content = new System.Net.Http.ByteArrayContent(Body) });
+        }
+    }
+    // The client fetches the pointer's published copy and keeps it only if its
+    // links match the advertised digest.
+    private static void PublishedFetch(Action<bool, string> check, HostModLinkSet set)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "doorman-fetch-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var published = new HostModLinkSet(set.Links, "Owner/Server-Links");
+            var pointer = HostModLinkProtocol.Decode(Reader(HostModLinkProtocol.EncodePointer(published)!))!;
+            var handler = new CopyHandler { Body = B(HostModLinks.PublishedJson(published)) };
+            var service = new ModUpdateService(Path.Combine(root, "plugins"), Path.Combine(root, "cache"), handler);
+            var fetched = service.FetchHostLinksAsync(pointer, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            check(fetched?.Payload == set.Payload && handler.Urls.Single() == "https://raw.githubusercontent.com/Owner/Server-Links/HEAD/DOORMAN-host-mod-links.json",
+                "the client fetches the pointer's published copy from the repository's default branch");
+            handler.Body = B(HostModLinks.PublishedJson(new HostModLinkSet(set.Links.Take(1).ToArray(), "Owner/Server-Links")));
+            check(service.FetchHostLinksAsync(pointer, System.Threading.CancellationToken.None).GetAwaiter().GetResult() == null, "a published copy that differs from the server is ignored");
+            handler.Body = new byte[HostModLinks.MaxFileBytes + 1];
+            check(service.FetchHostLinksAsync(pointer, System.Threading.CancellationToken.None).GetAwaiter().GetResult() == null, "an oversized published copy is ignored");
+            handler.Body = B(HostModLinks.PublishedJson(published)); handler.Status = System.Net.HttpStatusCode.NotFound;
+            check(service.FetchHostLinksAsync(pointer, System.Threading.CancellationToken.None).GetAwaiter().GetResult() == null, "a missing published copy is ignored");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     // A complete server inventory with `count` content files and random hashes.

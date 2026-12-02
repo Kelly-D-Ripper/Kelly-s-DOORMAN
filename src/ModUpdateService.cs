@@ -367,7 +367,7 @@ namespace KellysJOINCHECK
             if(!GitHubRepository.DownloadUrl(url,repository)||string.IsNullOrWhiteSpace(asset.FileName)||Path.GetFileName(asset.FileName)!=asset.FileName
                 ||!Uri.UnescapeDataString(new Uri(url).Segments.Last()).Equals(asset.FileName,StringComparison.Ordinal)
                 ||!(asset.FileName.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase))
-                ||asset.Hash==null||!asset.Hash.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)||!ModUpdateFiles.HashValid(asset.Hash.Substring(7)))
+                ||(candidate.HostLink?!HostHashValid(candidate.ExpectedHash):asset.Hash==null||!asset.Hash.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)||!ModUpdateFiles.HashValid(asset.Hash.Substring(7))))
                 throw new InvalidDataException("This package needs a manual installation. Visit GitHub.");
             await requestGate.WaitAsync(token).ConfigureAwait(false);string? download=null,extracted=null;bool keep=false;string packageDllName="";StagedPackageFile[] package=Array.Empty<StagedPackageFile>();
             try
@@ -388,6 +388,9 @@ namespace KellysJOINCHECK
                     }
                 }
                 token.ThrowIfCancellationRequested();
+                // A host link has no registry checksum. Its bytes are bound to the
+                // server's own file hash below and by the full-server proof.
+                if(candidate.HostLink)asset.Hash="sha256:"+ModUpdateFiles.Hash(download);
                 if(!ModUpdateFiles.Hash(download).Equals(asset.Hash.Substring(7),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("The download checksum does not match NOMNOM. Visit GitHub.");
                 string path=download;StagedModSidecar[] sidecars=Array.Empty<StagedModSidecar>();
                 if(asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
@@ -414,6 +417,9 @@ namespace KellysJOINCHECK
                 }
                 token.ThrowIfCancellationRequested();
                 string pluginHash=ModUpdateFiles.Hash(path);
+                // Package ZIPs are proven file by file by the full-server check.
+                if(candidate.HostLink&&!asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)&&!HostHashMatches(candidate.ExpectedHash,pluginHash))
+                    throw new InvalidDataException("The host-linked file differs from the server's file. Ask the host for the exact file.");
                 var payload=new ServerDownloadPayload {Candidate=candidate,PayloadPath=path,ArchivePath=extracted==null?"":download,Hash=pluginHash,PluginHash=pluginHash,SourceHash=asset.Hash.Substring(7),Plugin=plugin,Sidecars=sidecars,PackageFiles=package,PackageDllName=packageDllName};
                 keep=true;return payload;
             }
@@ -516,6 +522,30 @@ namespace KellysJOINCHECK
                     try { if(temporary!=null&&File.Exists(temporary)) File.Delete(temporary); } catch(IOException) { } catch(UnauthorizedAccessException) { }
                 requestGate.Release();
             }
+        }
+        internal static bool HostHashValid(string expected)=>ModUpdateFiles.HashValid(expected)||expected!=null&&expected.Length==8&&expected.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
+        internal static bool HostHashMatches(string expected,string actual)
+            =>HostHashValid(expected)&&actual!=null&&(expected.Length==64?actual.Equals(expected,StringComparison.OrdinalIgnoreCase):actual.StartsWith(expected,StringComparison.OrdinalIgnoreCase));
+        // The published copy behind a server's dml pointer: one small JSON file
+        // from raw.githubusercontent.com, accepted only if it matches the digest.
+        internal async Task<HostModLinkSet?> FetchHostLinksAsync(HostModLinkAdvertisement advertisement,CancellationToken token)
+        {
+            string url=advertisement?.PublishedCopyAddress??"";
+            if(url.Length==0||!HostModLinks.ShortHex(advertisement!.Digest)&&!HostModLinks.Hex(advertisement.Digest))return null;
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            using var request=new HttpRequestMessage(HttpMethod.Get,new Uri(url));
+            using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
+            if(response.StatusCode!=System.Net.HttpStatusCode.OK||response.Content.Headers.ContentLength>HostModLinks.MaxFileBytes)return null;
+            using var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var output=new MemoryStream();
+            var buffer=new byte[8192];int read;
+            while((read=await input.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0)
+            {
+                if(output.Length+read>HostModLinks.MaxFileBytes)return null;
+                output.Write(buffer,0,read);
+            }
+            return HostModLinks.FromPublishedCopy(output.ToArray(),advertisement.Digest);
         }
         private async Task<HttpResponseMessage> DownloadResponse(string url,CancellationToken token)
         {

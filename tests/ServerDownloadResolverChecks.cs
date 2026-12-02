@@ -45,10 +45,46 @@ internal static class ServerDownloadResolverChecks
         var other=new GameplayFingerprintSnapshot{Ready=true,Complete=true,LoaderVersion="2.0.1",Records=new[]{new GameplayFileRecord{Kind="content",Id="aryx_kingraptor",Version="1.0.5",Hash="c57b70ca"+new string('7',56)}}};
         check(ServerDownloadResolver.Resolve(other,Local(),Array.Empty<ModEntry>(),registry,null).Candidates.Count==0,"a whole hash must match exactly, not just its prefix");
     }
+    // Server/doorman.json links fill only what NOMNOM cannot supply.
+    private static void HostLinks(Action<bool,string> check)
+    {
+        string a10e="03cb3f5f"+new string('3',56);
+        var remote=Remote(new GameplayContentVersion{Id="a10e",Version="1.0.0"},new GameplayContentVersion{Id="other",Version="2.0"},new GameplayContentVersion{Id="paged",Version="1.0"},new GameplayContentVersion{Id="locked",Version="1.0"});
+        var prefixes=new System.Collections.Generic.Dictionary<string,string>{["a10e"]="03cb3f5f",["other"]="aaaaaaaa",["paged"]="bbbbbbbb",["locked"]="cccccccc"};
+        var links=new HostModLinkSet(new[]{
+            new HostModLink{Id="a10e",Repository="kingwixly/dani-A10E",Tag="1.0.0",Asset="ThunderboltE.dll"},
+            new HostModLink{Id="paged",Repository="O/Paged",Tag="v1"},
+            new HostModLink{Id="locked",Repository="O/Locked",Tag="1.0",Asset="Locked.7z",Password="pw"}},"");
+        var plan=ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),Array.Empty<NommRecord>(),null,false,prefixes,links);
+        var a=plan.Candidates.SingleOrDefault(c=>c.ContentId=="a10e");
+        check(a!=null&&a.HostLink&&a.ExpectedHash=="03cb3f5f"&&a.Record.Owner=="kingwixly"&&a.Record.Repository=="dani-A10E"&&!a.Standalone&&a.Target.Length==0
+            &&a.MatchingArtifacts().Single().DownloadUrl=="https://github.com/kingwixly/dani-A10E/releases/download/1.0.0/ThunderboltE.dll","a pinned host link becomes a candidate bound to the server's file hash");
+        check(plan.Manual.Any(m=>m.StartsWith("other 2.0: no verified download identity"))&&plan.Manual.Any(m=>m.Contains("https://github.com/O/Paged/releases/tag/v1"))&&plan.Manual.Any(m=>m.Contains("Locked.7z")),
+            "unlinked content stays manual; repository, page and archive links are shown to the player");
+        var registry=new[]{Record("dani.ThunderboltE","1.0.0","ThunderboltE.dll",a10e)};
+        var preferred=ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),registry,null,false,prefixes,links);
+        check(preferred.Candidates.Single(c=>c.ContentId=="a10e").HostLink==false,"NOMNOM's checksummed release wins over a host link");
+        check(ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),Array.Empty<NommRecord>(),null,false,null,links).Candidates.Count==0,
+            "without the server's file hash a host link cannot be verified and stays manual");
+        var nobp=new HostModLinkSet(new[]{new HostModLink{Id="a10e",Repository="O/R",Tag="1.0",Asset="A10E.nobp"}},"");
+        var installed=new ModEntry{Id="a10e",Content=true,Path=@"C:\mods\A10E-old.nobp"};
+        var replace=ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{installed},Array.Empty<NommRecord>(),null,false,prefixes,nobp);
+        check(replace.Candidates.Single().Standalone&&replace.Candidates.Single().Target==installed.Path,"a host-linked bundle replaces the installed standalone copy");
+        var wrapped=new ModEntry{Id="a10e",Content=true,Path="resource:A10E:a10e",WrapperPlugin="dani.ThunderboltE",WrapperPath=@"C:\mods\ThunderboltE.dll"};
+        var owner=new ModEntry{Id="dani.ThunderboltE",Path=@"C:\mods\ThunderboltE.dll"};
+        var update=ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{wrapped,owner},Array.Empty<NommRecord>(),null,false,prefixes,links);
+        check(update.Candidates.Single().OwnerPlugin==owner.Id&&update.Candidates.Single().Target==owner.Path,"a host-linked DLL updates its installed wrapper plugin");
+        check(ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{wrapped},Array.Empty<NommRecord>(),null,false,prefixes,links).Candidates.Count==0,
+            "an unverifiable installed owner is never overwritten from a host link");
+        check(ModUpdateService.HostHashMatches("03cb3f5f",a10e)&&!ModUpdateService.HostHashMatches("03cb3f5f","13cb3f5f"+new string('3',56))&&ModUpdateService.HostHashMatches(a10e,a10e.ToUpperInvariant())
+            &&!ModUpdateService.HostHashMatches(a10e,"03cb3f5f"+new string('4',56))&&!ModUpdateService.HostHashMatches("","x")&&!ModUpdateService.HostHashValid("03CB3F5F"),
+            "downloaded host-linked files must match the server's whole hash or its prefix");
+    }
     private static NommRecord Record(string id,string version,string filename,string hash)=>new NommRecord {Id=id,Name=id,Owner="owner",Repository="repo",Artifacts=new[]{new NommArtifact {Version=version,FileName=filename,Hash="sha256:"+hash,DownloadUrl="https://github.com/owner/repo/releases/download/"+version+"/"+filename}}};
     internal static void Run(Action<bool,string> check)
     {
         HashSources(check);
+        HostLinks(check);
         var old=new GameplayFileRecord {Kind="content",Id="aryx_lightfighter1",Version="1.1.3",Hash=Hash('1')};
         var required=new GameplayContentVersion {Id="aryx_lightfighter1",Version="1.1.4"};
         var content=new ModEntry {Id=old.Id,Content=true,Path="resource:shrike:pack",WrapperPath=@"C:\mods\Shrike.dll",WrapperPlugin="Aryx_LightFighter1"};

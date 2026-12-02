@@ -16,6 +16,10 @@ namespace KellysJOINCHECK
         private LobbyInstance? gameplaySetupTarget;
         private string gameplaySetupWire="",gameplaySetupHeader="";
         private Action? gameplayRestartVerification;
+        // Host-linked downloads run only after a second Setup mods press for
+        // the same server and the same advertised links.
+        private LobbyInstance? hostLinkApprovalTarget;
+        private string hostLinkApproval="";
         private GameplayFingerprintSetupResult? GameplayPreparation(LobbyInstance? target)
             =>target!=null&&ReferenceEquals(target,gameplaySetupTarget)&&target.HostVersion==gameplaySetupWire
                 &&owner.GameplayHeader(target)==gameplaySetupHeader?gameplaySetup:null;
@@ -108,11 +112,34 @@ namespace KellysJOINCHECK
                     string protocol=owner.NosmrProtocolFor(target);var host=protocol=="2"?owner.NosmrFor(target,index):null;
                     if(protocol.Length>0&&(protocol!="2"||host==null||!host.Verified))
                     {armedRestart=null;WorkflowStatus(target,"The host's mod list is incomplete or could not be verified. Refresh the server and try again.",true);owner.RecordSupport("Automatic mod downloads","Host NOSMR metadata unavailable or unverified.",true);yield break;}
-                    var downloads=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,false,contentSources);
+                    HostModLinkSet? hostLinks=null;
+                    var linkAdvert=owner.HostLinksFor(target);
+                    if(linkAdvert?.Inline!=null)hostLinks=linkAdvert.Inline;
+                    else if(linkAdvert!=null&&linkAdvert.PublishedRepository.Length>0)
+                    {
+                        Message(target,"Reading the server's mod links...");
+                        Task<HostModLinkSet?>? fetch=null;
+                        try{fetch=updates.FetchHostLinksAsync(linkAdvert,serverDownloadCancel!.Token);}catch(Exception ex){owner.RecordSupport("Host mod links","Could not read "+linkAdvert.PublishedCopyAddress+": "+ex.Message,true);}
+                        while(fetch!=null&&!fetch.IsCompleted&&generation==setupGeneration)yield return null;
+                        if(generation!=setupGeneration)yield break;
+                        if(fetch!=null&&fetch.Status==TaskStatus.RanToCompletion)hostLinks=fetch.Result;
+                        if(hostLinks==null)owner.RecordSupport("Host mod links","The server's published link list at "+linkAdvert.PublishedCopyAddress+" is unavailable or does not match the server.",true);
+                    }
+                    var downloads=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,false,contentSources,hostLinks);
                     if(downloads.Candidates.Count==0&&!ServerDownloadProof.Matches(remote!,availableTask.Result,new Dictionary<string,string>(StringComparer.Ordinal),out _))
                     {
-                        var sameVersion=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,true,contentSources);
+                        var sameVersion=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,true,contentSources,hostLinks);
                         if(sameVersion.Candidates.Count>0)downloads=sameVersion;
+                    }
+                    var linkedDownloads=downloads.Candidates.Where(c=>c.HostLink).ToArray();
+                    string approval=owner.HostLinksHeader(target)+"|"+header;
+                    if(linkedDownloads.Length>0&&(!ReferenceEquals(hostLinkApprovalTarget,target)||hostLinkApproval!=approval))
+                    {
+                        hostLinkApprovalTarget=target;hostLinkApproval=approval;armedRestart=null;
+                        WorkflowStatus(target,"Not in the NOMNOM index, so the server links "+(linkedDownloads.Length==1?"this download":"these downloads")+": "
+                            +string.Join(", ",linkedDownloads.Select(c=>"github.com/"+Diagnostics.Clean(c.Record.Owner+"/"+c.Record.Repository)+" ("+Diagnostics.Clean(c.ArtifactName)+")"))
+                            +". DOORMAN installs them only if they match the server's exact files. Press Setup mods again to download them.");
+                        yield break;
                     }
                     var errors=new List<string>(downloads.Manual);
                     var downloaded=new List<ServerDownloadPayload>();
@@ -163,7 +190,7 @@ namespace KellysJOINCHECK
                                 // but never stage them unless the full set then
                                 // proves identical to the server.
                                 var tried=new HashSet<string>(downloaded.Select(d=>d.Candidate.ContentId),StringComparer.Ordinal);
-                                var extras=ServerDownloadResolver.Resolve(remote!,recheck.Result,catalog,index.Records.Values,host,true,contentSources)
+                                var extras=ServerDownloadResolver.Resolve(remote!,recheck.Result,catalog,index.Records.Values,host,true,contentSources,hostLinks)
                                     .Candidates.Where(c=>!tried.Contains(c.ContentId)).ToArray();
                                 if(extras.Length==0)errors.Add(proofError);
                                 foreach(var extra in extras)

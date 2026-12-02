@@ -15,6 +15,11 @@ namespace KellysJOINCHECK
         internal string ReleaseVersion="",ArtifactName="";
         internal NommRecord Record=null!;
         internal bool Standalone,AllowMulti;
+        // A release file named by the server host (or the mod's doorman.json)
+        // rather than NOMNOM. ExpectedHash is the server file's SHA-256, or its
+        // 8-hex prefix; the player must approve these downloads first.
+        internal bool HostLink;
+        internal string ExpectedHash="";
         internal string PackageVersion=>ReleaseVersion.Length>0?ReleaseVersion:Version;
         internal NommArtifact[] MatchingArtifacts()=>(Record.Artifacts??Array.Empty<NommArtifact>())
             .Where(a=>a!=null&&a.Version==PackageVersion&&(ArtifactName.Length==0||a.FileName==ArtifactName)).Take(2).ToArray();
@@ -154,8 +159,10 @@ namespace KellysJOINCHECK
         // frame. With the full fingerprint frame the whole hash is used instead.
         internal static ServerDownloadPlan Resolve(GameplayFingerprintSnapshot remote,GameplayFingerprintSnapshot available,
             IEnumerable<ModEntry> inventory,IEnumerable<NommRecord> registry,NosmrReport.Result? host,bool includeSameVersionCandidates=false,
-            IReadOnlyDictionary<string,string>? sources=null)
+            IReadOnlyDictionary<string,string>? sources=null,HostModLinkSet? links=null)
         {
+            var linked=new Dictionary<string,HostModLink>(StringComparer.Ordinal);
+            foreach(var link in links?.Links??Array.Empty<HostModLink>())linked[link.Id]=link;
             var result=new ServerDownloadPlan();
             if(!GameplayFingerprintPolicy.Normalize(remote,out var wanted,out var error)||!wanted.Ready||!wanted.Complete)
             { result.Manual.Add("Server content information is unavailable: "+error);return result; }
@@ -191,7 +198,12 @@ namespace KellysJOINCHECK
                     var pinned=records.Where(r=>r.Id=="aryx.mc260"&&(r.Artifacts??Array.Empty<NommArtifact>()).Any(a=>a!=null&&a.Version=="1.2.1"&&string.Equals(a.Hash,"sha256:"+CargoHash,StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
                     if(pinned.Length==1)record=pinned[0];
                 }
-                if(record==null){if(!same)result.Manual.Add(label+": no verified download identity. Ask the host for the mod or its GitHub link.");continue;}
+                string expectedHash=full.TryGetValue(selection.Id,out var expectedFile)?expectedFile.Hash:sources!=null&&sources.TryGetValue(selection.Id,out var expectedPrefix)?expectedPrefix:"";
+                if(record==null)
+                {
+                    if(!same&&HostLinkCandidate(result,selection,label,linked,expectedHash,local,entries))continue;
+                    if(!same)result.Manual.Add(label+": no verified download identity. Ask the host for the mod or its GitHub link.");continue;
+                }
                 var artifacts=hashed!=null?new[]{hashed.Artifact}:(record.Artifacts??Array.Empty<NommArtifact>()).Where(a=>a!=null&&a.Version==selection.Version).Take(2).ToArray();
                 // Some releases tag their GitHub package differently from the
                 // embedded mod version. A unique filename ending in the exact
@@ -200,7 +212,10 @@ namespace KellysJOINCHECK
                 if(artifacts.Length!=1||!Usable(record,artifacts[0]))
                     artifacts=(record.Artifacts??Array.Empty<NommArtifact>()).Where(a=>a!=null&&ModReleaseVersion.Compare(a.Version,a.Version)==0&&Usable(record,a)&&FilenameVersion(a.FileName,selection.Version)).Take(2).ToArray();
                 if(artifacts.Length!=1||!Usable(record,artifacts[0]))
-                {if(!same)result.Manual.Add(label+": this exact release has no unique supported, checksummed download. Visit GitHub.");continue;}
+                {
+                    if(!same&&HostLinkCandidate(result,selection,label,linked,expectedHash,local,entries))continue;
+                    if(!same)result.Manual.Add(label+": this exact release has no unique supported, checksummed download. Visit GitHub.");continue;
+                }
                 var artifact=artifacts[0];
                 if(host!=null&&host.Verified)
                 {
@@ -242,6 +257,43 @@ namespace KellysJOINCHECK
                     result.Manual.Add("Versions match, but the selected content files differ. Ask the host for the exact files.");
             }
             return result;
+        }
+        // Content NOMNOM cannot supply: use the server's link for it. A pinned
+        // .dll/.nobp/.zip release file becomes a candidate checked against the
+        // server file's hash; anything else is shown to the player as a link.
+        private static bool HostLinkCandidate(ServerDownloadPlan result,GameplayContentVersion selection,string label,Dictionary<string,HostModLink> linked,string expectedHash,ModEntry[] local,ModEntry[] entries)
+        {
+            if(!linked.TryGetValue(selection.Id,out var link))return false;
+            string page="https://github.com/"+link.Repository+(link.Tag.Length>0?"/releases/tag/"+Uri.EscapeDataString(link.Tag):"/releases");
+            string name=link.Asset;
+            bool direct=name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);
+            bool hashKnown=GameplayFingerprintPolicy.FullHash(expectedHash)||expectedHash.Length==8&&expectedHash.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
+            if(!direct||link.Password.Length>0||!hashKnown)
+            {result.Manual.Add(label+": not in the NOMNOM index. The host links "+page+(name.Length>0?" ("+Diagnostics.Clean(name)+")":"")+"; install it from there.");return true;}
+            bool standalone=name.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase);
+            string owner="",target="";
+            if(local.Length==1)
+            {
+                if(standalone)
+                {
+                    if(local[0].WrapperPath.Length>0||local[0].Path.StartsWith("resource:",StringComparison.Ordinal))
+                    {result.Manual.Add(label+": installed inside a plugin; update it from "+page+".");return true;}
+                    target=local[0].Path;
+                }
+                else
+                {
+                    var wrapper=local[0].WrapperPlugin.Length==0?Array.Empty<ModEntry>():entries.Where(e=>!e.Content&&!e.ExternalDisabled&&e.Id==local[0].WrapperPlugin).Take(2).ToArray();
+                    if(wrapper.Length!=1||wrapper[0].Path.Length==0||ModProfile.Protected(wrapper[0].Id))
+                    {result.Manual.Add(label+": the installed copy cannot be replaced automatically; update it from "+page+".");return true;}
+                    owner=wrapper[0].Id;target=wrapper[0].Path;
+                }
+            }
+            var record=new NommRecord {Id="host-link:"+selection.Id,Name=selection.Id,Owner=link.Repository.Split('/')[0],Repository=link.Repository.Split('/')[1],
+                Artifacts=new[]{new NommArtifact {FileName=name,Version=selection.Version,Hash="",
+                    DownloadUrl="https://github.com/"+link.Repository+"/releases/download/"+Uri.EscapeDataString(link.Tag)+"/"+Uri.EscapeDataString(name)}}};
+            result.Candidates.Add(new ServerDownloadCandidate {ContentId=selection.Id,Version=selection.Version,ArtifactName=name,Record=record,OwnerPlugin=owner,Target=target,
+                Standalone=standalone,HostLink=true,ExpectedHash=expectedHash.ToLowerInvariant()});
+            return true;
         }
         // A unique, usable NOMNOM artifact whose SHA-256 equals the server
         // file's hash, or starts with its advertised prefix.
