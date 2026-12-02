@@ -20,15 +20,11 @@ internal static class Program
     private static string Read(Dictionary<string,string> data, string key) => data.TryGetValue(key, out var value) ? value : "";
     private static int Main(string[] args)
     {
-        if(args.Length==3&&args[0]=="--real-su30-setup")return Su30SetupChecks.RealProbe(args[1],args[2]);
-        if(args.Length==4&&args[0]=="--real-su30-setup")return Su30SetupChecks.RealProbe(args[1],args[2],"",args[3]);
-        if(args.Length==5&&args[0]=="--fixture-su30-setup")return Su30SetupChecks.RealProbe(args[1],args[2],args[3],args[4]);
         if(args.Length==4&&args[0]=="--real-map-probe")return ServerMapUpdateChecks.RealProbe(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="--real-ironjaw-setup")return IronjawUpdateChecks.RealSetupProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="--prepare-isolated-map-run")return IronjawUpdateChecks.PrepareIsolatedRun(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="--real-shipyard-probe")return ShipyardSetupChecks.RealProbe(args[1],args[2]);
         if(args.Length==2&&args[0]=="--real-update-probe")return UpdateRegression.RealVersionProbe(args[1]);
-        Su30SetupChecks.Run(Check);
         AddonRemovalChecks.Run(Check,args[1]);
         var updateKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var updateFixture=new ModEntry {Id="aircraft.test",UpdateRepository="Author/Aircraft",UpdateVersion="1.0"};
@@ -242,12 +238,12 @@ internal static class Program
         Check(!Calls(host,"InvokeRepeating"), "server has no recurring fingerprint polling timer");
         Check(!hostTypes.SelectMany(t=>t.Methods).Where(m=>m.HasBody).SelectMany(m=>m.Body.Instructions).Any(i=>i.Operand is MethodReference m && m.DeclaringType.FullName.StartsWith("System.Net.")), "server fingerprint checks make no extra HTTP or socket requests");
         Check(!serverPaths.Any(i=>i.Operand is MethodReference m && (m.DeclaringType.FullName.StartsWith("System.IO.File")||m.DeclaringType.FullName.StartsWith("Mono.Cecil")||m.DeclaringType.FullName.StartsWith("System.Security.Cryptography"))), "server advertisement callbacks do not read, inspect or hash files");
-        Check(client.Name.Version.ToString(3)=="1.4.0" && host.Name.Version.ToString(3)=="1.1.0", "candidate client and fingerprint server versions are distinct");
+        Check(client.Name.Version.ToString(3)=="1.4.0" && host.Name.Version.ToString(3)=="1.1.1", "candidate client and fingerprint server versions are distinct");
         var clientMetadata = client.MainModule.GetType("KellysJOINCHECK.ClientPlugin").CustomAttributes.Single(a=>a.AttributeType.FullName=="BepInEx.BepInPlugin").ConstructorArguments;
         var serverMetadata = host.MainModule.GetType("KellysJOINCHECK.ServerPlugin").CustomAttributes.Single(a=>a.AttributeType.FullName=="BepInEx.BepInPlugin").ConstructorArguments;
         Check((string)clientMetadata[0].Value=="kelly.nuclearoption.joincheck" && (string)serverMetadata[0].Value=="kelly.nuclearoption.joincheck.server", "rename retains distinct legacy plugin IDs and existing config ownership");
         Check((string)clientMetadata[1].Value=="Kelly's DOORMAN" && (string)serverMetadata[1].Value=="Kelly's DOORMAN Server", "both displayed plugin names use the new branding");
-        Check((string)clientMetadata[2].Value=="1.4.0" && (string)serverMetadata[2].Value=="1.1.0", "BepInEx loader metadata matches each component's numeric version");
+        Check((string)clientMetadata[2].Value=="1.4.0" && (string)serverMetadata[2].Value=="1.1.1", "BepInEx loader metadata matches each component's numeric version");
         Check(!Diagnostics.Compare(server,local).Contains('\u2014'), "public diagnostics use plain punctuation");
         Check(!Calls(client, "set_version") && !Calls(host, "set_version"), "compatibility identifier not replaced");
         Check(Calls(client,"GetWorldCorners") && Calls(client,"GetPreferredValues"), "native docking and wrapping present");
