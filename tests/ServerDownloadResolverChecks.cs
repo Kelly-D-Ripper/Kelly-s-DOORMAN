@@ -8,9 +8,47 @@ internal static class ServerDownloadResolverChecks
     private static string Hash(char c)=>new string(c,64);
     private static GameplayFingerprintSnapshot Local(params GameplayFileRecord[] records)=>new GameplayFingerprintSnapshot {Ready=true,Complete=true,LoaderVersion="2.0.1",Records=records};
     private static GameplayFingerprintSnapshot Remote(params GameplayContentVersion[] contents)=>new GameplayFingerprintSnapshot {Ready=true,Complete=true,LoaderVersion="2.0.1",ContentSetHash=Hash('a'),ContentSelection=contents};
+    // DOORMAN Server 1.2 content sources: the server file's SHA-256 (full, or
+    // its dmh prefix) names the exact NOMNOM release file.
+    private static void HashSources(Action<bool,string> check)
+    {
+        string raptor="c57b70ca"+new string('1',56),mig="1eb5a16d"+new string('2',56);
+        var f22=Record("aryx.f22e","1.0.5","Aryx_F22E_StrikeRaptor_1.0.5.dll",raptor);
+        var mig15=Record("aryx.mig15","1.14","Aryx.s.MiG-15_1.1.4.nobp",mig);
+        var registry=new[]{f22,mig15};
+        var remote=Remote(new GameplayContentVersion{Id="aryx_kingraptor",Version="1.0.5"},new GameplayContentVersion{Id="aryx_mig15",Version="1.1.4"});
+        var prefixes=new System.Collections.Generic.Dictionary<string,string>{["aryx_kingraptor"]="c57b70ca",["aryx_mig15"]="1eb5a16d"};
+        var blind=ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),registry,null);
+        check(blind.Candidates.Count==0&&blind.Manual.Count==2,"without hash prefixes, unaliased server content has no download identity");
+        var plan=ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),registry,null,false,prefixes);
+        var raptorCandidate=plan.Candidates.SingleOrDefault(c=>c.ContentId=="aryx_kingraptor");
+        var migCandidate=plan.Candidates.SingleOrDefault(c=>c.ContentId=="aryx_mig15");
+        check(plan.Manual.Count==0&&raptorCandidate?.Record==f22&&raptorCandidate.ArtifactName=="Aryx_F22E_StrikeRaptor_1.0.5.dll"&&raptorCandidate.MatchingArtifacts().Length==1&&raptorCandidate.Target.Length==0,
+            "a server hash prefix finds the exact NOMNOM release for content the aliases do not know");
+        check(migCandidate!=null&&migCandidate.Standalone&&migCandidate.ReleaseVersion=="1.14"&&migCandidate.MatchingArtifacts().Single().FileName=="Aryx.s.MiG-15_1.1.4.nobp",
+            "a hash prefix bridges a release whose version label differs (MiG-15 1.14 vs 1.1.4)");
+        var twin=Record("aryx.f22e.mirror","1.0.5","Mirror.dll","c57b70ca"+new string('9',56));
+        check(ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),new[]{f22,mig15,twin},null,false,prefixes).Candidates.All(c=>c.ContentId!="aryx_kingraptor"),
+            "two different files sharing a prefix are ambiguous and never guessed");
+        var copy=Record("someone.repack","1.0.5","Repack.dll",raptor);
+        check(ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),new[]{f22,mig15,copy},null,false,prefixes).Candidates.All(c=>c.ContentId!="aryx_kingraptor"),
+            "the same file listed by two registry records is ambiguous");
+        var offsite=Record("aryx.f22e","1.0.5","Aryx_F22E_StrikeRaptor_1.0.5.dll",raptor);offsite.Artifacts[0].DownloadUrl="https://evil.example/x.dll";
+        check(ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),new[]{offsite,mig15},null,false,prefixes).Candidates.All(c=>c.ContentId!="aryx_kingraptor"),
+            "a hash match still requires a usable GitHub release download");
+        var malformed=new System.Collections.Generic.Dictionary<string,string>{["aryx_kingraptor"]="C57B70CA",["aryx_mig15"]="1eb5"};
+        check(ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),registry,null,false,malformed).Candidates.Count==0,"malformed prefixes are ignored");
+        // The full fingerprint frame already carries each file's whole hash.
+        var full=new GameplayFingerprintSnapshot{Ready=true,Complete=true,LoaderVersion="2.0.1",Records=new[]{new GameplayFileRecord{Kind="content",Id="aryx_kingraptor",Version="1.0.5",Hash=raptor}}};
+        var fullPlan=ServerDownloadResolver.Resolve(full,Local(),Array.Empty<ModEntry>(),registry,null);
+        check(fullPlan.Candidates.Count==1&&fullPlan.Candidates[0].Record==f22,"the full fingerprint frame's whole hash finds the release without dmh");
+        var other=new GameplayFingerprintSnapshot{Ready=true,Complete=true,LoaderVersion="2.0.1",Records=new[]{new GameplayFileRecord{Kind="content",Id="aryx_kingraptor",Version="1.0.5",Hash="c57b70ca"+new string('7',56)}}};
+        check(ServerDownloadResolver.Resolve(other,Local(),Array.Empty<ModEntry>(),registry,null).Candidates.Count==0,"a whole hash must match exactly, not just its prefix");
+    }
     private static NommRecord Record(string id,string version,string filename,string hash)=>new NommRecord {Id=id,Name=id,Owner="owner",Repository="repo",Artifacts=new[]{new NommArtifact {Version=version,FileName=filename,Hash="sha256:"+hash,DownloadUrl="https://github.com/owner/repo/releases/download/"+version+"/"+filename}}};
     internal static void Run(Action<bool,string> check)
     {
+        HashSources(check);
         var old=new GameplayFileRecord {Kind="content",Id="aryx_lightfighter1",Version="1.1.3",Hash=Hash('1')};
         var required=new GameplayContentVersion {Id="aryx_lightfighter1",Version="1.1.4"};
         var content=new ModEntry {Id=old.Id,Content=true,Path="resource:shrike:pack",WrapperPath=@"C:\mods\Shrike.dll",WrapperPlugin="Aryx_LightFighter1"};

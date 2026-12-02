@@ -29,6 +29,12 @@ namespace KellysJOINCHECK
         internal void RefreshGameplayFiles()=>gameplayInventory?.RequestRefresh();
         internal void NotifyGameplayLoaderCompleted()=>gameplayInventory?.NotifyLoaderCompleted();
         internal string GameplayHeader(LobbyInstance target)=>Read(target,"gfpv")+"|"+Read(target,GameplayFingerprintProtocol.Header);
+        // Download hints from DOORMAN Server 1.2+: per-file hash prefixes (dmh)
+        // and host/doorman.json GitHub links (dml). Never join authority.
+        internal IReadOnlyDictionary<string,string>? ContentSourcesFor(LobbyInstance target,GameplayFingerprintSnapshot? remote)
+            =>remote==null?null:ContentSourceProtocol.Decode(key=>Read(target,key),remote);
+        internal HostModLinkAdvertisement? HostLinksFor(LobbyInstance target)=>HostModLinkProtocol.Decode(key=>Read(target,key));
+        internal string HostLinksHeader(LobbyInstance target)=>Read(target,HostModLinkProtocol.Header);
         internal bool GameplayCheckSettled=>gameplayInventory?.CurrentWire==Compatibility.Wire;
         internal GameplayFingerprintSnapshot LocalGameplayFiles=>gameplayInventory?.ForWire(Compatibility.Wire)
             ??GameplayFingerprintSnapshot.Unavailable("Local gameplay files have not been checked yet.");

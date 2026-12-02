@@ -163,7 +163,7 @@ namespace KellysJOINCHECK
             if (key == "gfpv" || key == GameplayFingerprintProtocol.Header) return true;
             for (int i = 0; i < GameplayFingerprintProtocol.MaxChunks; i++) if (key == GameplayFingerprintProtocol.Key(i)) return true;
             for (int i = 0; i < Protocol.MaxChunks; i++) if (key == Protocol.Key(i)) return true;
-            return false;
+            return ContentSourceProtocol.IsKey(key) || HostModLinkProtocol.IsKey(key);
         }
         private static void DetailsPrefix(LobbyInstance __1) => Guard(() =>
         {

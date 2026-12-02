@@ -56,6 +56,7 @@ namespace KellysJOINCHECK
                     yield return new WaitForSecondsRealtime(.25f);
                 if(generation!=setupGeneration)yield break;
                 var remote=owner.GameplayFilesFor(target);
+                var contentSources=owner.ContentSourcesFor(target,remote);
                 var loaded=owner.LocalGameplayFiles;
                 var pending=PendingUpdates();
                 bool pendingWork=pending.Length>0
@@ -107,10 +108,10 @@ namespace KellysJOINCHECK
                     string protocol=owner.NosmrProtocolFor(target);var host=protocol=="2"?owner.NosmrFor(target,index):null;
                     if(protocol.Length>0&&(protocol!="2"||host==null||!host.Verified))
                     {armedRestart=null;WorkflowStatus(target,"The host's mod list is incomplete or could not be verified. Refresh the server and try again.",true);owner.RecordSupport("Automatic mod downloads","Host NOSMR metadata unavailable or unverified.",true);yield break;}
-                    var downloads=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host);
+                    var downloads=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,false,contentSources);
                     if(downloads.Candidates.Count==0&&!ServerDownloadProof.Matches(remote!,availableTask.Result,new Dictionary<string,string>(StringComparer.Ordinal),out _))
                     {
-                        var sameVersion=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,true);
+                        var sameVersion=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,true,contentSources);
                         if(sameVersion.Candidates.Count>0)downloads=sameVersion;
                     }
                     var errors=new List<string>(downloads.Manual);
@@ -162,7 +163,7 @@ namespace KellysJOINCHECK
                                 // but never stage them unless the full set then
                                 // proves identical to the server.
                                 var tried=new HashSet<string>(downloaded.Select(d=>d.Candidate.ContentId),StringComparer.Ordinal);
-                                var extras=ServerDownloadResolver.Resolve(remote!,recheck.Result,catalog,index.Records.Values,host,true)
+                                var extras=ServerDownloadResolver.Resolve(remote!,recheck.Result,catalog,index.Records.Values,host,true,contentSources)
                                     .Candidates.Where(c=>!tried.Contains(c.ContentId)).ToArray();
                                 if(extras.Length==0)errors.Add(proofError);
                                 foreach(var extra in extras)

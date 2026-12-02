@@ -19,6 +19,11 @@ namespace KellysJOINCHECK
         internal NommArtifact[] MatchingArtifacts()=>(Record.Artifacts??Array.Empty<NommArtifact>())
             .Where(a=>a!=null&&a.Version==PackageVersion&&(ArtifactName.Length==0||a.FileName==ArtifactName)).Take(2).ToArray();
     }
+    internal sealed class NommFileMatch
+    {
+        internal NommRecord Record=null!;
+        internal NommArtifact Artifact=null!;
+    }
     internal class ServerDownloadPlan
     {
         internal readonly List<ServerDownloadCandidate> Candidates=new List<ServerDownloadCandidate>();
@@ -145,8 +150,11 @@ namespace KellysJOINCHECK
         // Blueprinter manifest. The older content identifier was different.
         // Pin the published package digest so a later release is never inferred.
         private const string CargoHash="01350ee52f3313e782490368d9915f7fe59e4c34ddfa220f454fbd7f3a22104f";
+        // sources: content ID -> SHA-256 prefix (8 hex) from the server's dmh
+        // frame. With the full fingerprint frame the whole hash is used instead.
         internal static ServerDownloadPlan Resolve(GameplayFingerprintSnapshot remote,GameplayFingerprintSnapshot available,
-            IEnumerable<ModEntry> inventory,IEnumerable<NommRecord> registry,NosmrReport.Result? host,bool includeSameVersionCandidates=false)
+            IEnumerable<ModEntry> inventory,IEnumerable<NommRecord> registry,NosmrReport.Result? host,bool includeSameVersionCandidates=false,
+            IReadOnlyDictionary<string,string>? sources=null)
         {
             var result=new ServerDownloadPlan();
             if(!GameplayFingerprintPolicy.Normalize(remote,out var wanted,out var error)||!wanted.Ready||!wanted.Complete)
@@ -174,13 +182,17 @@ namespace KellysJOINCHECK
                     var direct=record==null?records.Where(r=>r.Id.Equals(selection.Id,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray():Array.Empty<NommRecord>();
                     if(direct.Length==1)record=direct[0];
                 }
+                // The server's file hash (full, or its dmh prefix) names the exact
+                // NOMNOM release file, whatever its record ID or version label.
+                var hashed=ByFileHash(records,full.TryGetValue(selection.Id,out var exactFile)?exactFile.Hash:"",sources!=null&&sources.TryGetValue(selection.Id,out var prefix)?prefix:"");
+                if(hashed!=null)record=hashed.Record;
                 if(record==null&&selection.Id=="aryx_cargoplane1"&&selection.Version=="1.2.1")
                 {
                     var pinned=records.Where(r=>r.Id=="aryx.mc260"&&(r.Artifacts??Array.Empty<NommArtifact>()).Any(a=>a!=null&&a.Version=="1.2.1"&&string.Equals(a.Hash,"sha256:"+CargoHash,StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
                     if(pinned.Length==1)record=pinned[0];
                 }
                 if(record==null){if(!same)result.Manual.Add(label+": no verified download identity. Ask the host for the mod or its GitHub link.");continue;}
-                var artifacts=(record.Artifacts??Array.Empty<NommArtifact>()).Where(a=>a!=null&&a.Version==selection.Version).Take(2).ToArray();
+                var artifacts=hashed!=null?new[]{hashed.Artifact}:(record.Artifacts??Array.Empty<NommArtifact>()).Where(a=>a!=null&&a.Version==selection.Version).Take(2).ToArray();
                 // Some releases tag their GitHub package differently from the
                 // embedded mod version. A unique filename ending in the exact
                 // content version is a download hint only. Full-server proof
@@ -230,6 +242,26 @@ namespace KellysJOINCHECK
                     result.Manual.Add("Versions match, but the selected content files differ. Ask the host for the exact files.");
             }
             return result;
+        }
+        // A unique, usable NOMNOM artifact whose SHA-256 equals the server
+        // file's hash, or starts with its advertised prefix.
+        internal static NommFileMatch? ByFileHash(NommRecord[] records,string fullHash,string prefix)
+        {
+            string wanted=GameplayFingerprintPolicy.FullHash(fullHash)?fullHash.ToLowerInvariant():prefix!=null&&prefix.Length==8&&prefix.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f')?prefix:"";
+            if(wanted.Length==0)return null;
+            var found=new List<NommFileMatch>();
+            foreach(var record in records)
+                foreach(var artifact in record.Artifacts??Array.Empty<NommArtifact>())
+                {
+                    if(artifact?.Hash==null||!artifact.Hash.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase))continue;
+                    string hash=artifact.Hash.Substring(7).ToLowerInvariant();
+                    if(wanted.Length==64?hash!=wanted:!hash.StartsWith(wanted,StringComparison.Ordinal))continue;
+                    found.Add(new NommFileMatch {Record=record,Artifact=artifact});
+                    if(found.Count>1&&!found.All(f=>f.Artifact.Hash.Equals(found[0].Artifact.Hash,StringComparison.OrdinalIgnoreCase)))return null;
+                }
+            // One file listed twice under one record is fine; any other repeat is ambiguous.
+            var distinct=found.GroupBy(f=>f.Record.Id+"\n"+f.Artifact.FileName+"\n"+f.Artifact.Version,StringComparer.Ordinal).Select(g=>g.First()).ToArray();
+            return distinct.Length==1&&Usable(distinct[0].Record,distinct[0].Artifact)?distinct[0]:null;
         }
         private static bool FilenameVersion(string name,string version)
         {
