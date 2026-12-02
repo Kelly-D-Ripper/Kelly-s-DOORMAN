@@ -60,6 +60,7 @@
     <Compile Include="..\src\HostModLinks.cs" Link="HostModLinks.cs" />
     <Compile Include="..\src\HostModSources.cs" Link="HostModSources.cs" />
     <Compile Include="..\src\HostModSourceScanner.cs" Link="HostModSourceScanner.cs" />
+    <Compile Include="..\src\SevenZipArchive.cs" Link="SevenZipArchive.cs" />
     <Compile Include="..\src\ModUpdateFiles.cs" Link="ModUpdateFiles.cs" />
     <Compile Include="..\src\StandaloneBundleUpdates.cs" Link="StandaloneBundleUpdates.cs" />
     <Compile Include="..\src\AutoSetupBatch.cs" Link="AutoSetupBatch.cs" />

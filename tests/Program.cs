@@ -27,6 +27,7 @@ internal static class Program
         if(args.Length==2&&args[0]=="--real-update-probe")return UpdateRegression.RealVersionProbe(args[1]);
         AddonRemovalChecks.Run(Check,args[1]);
         HostModLinkChecks.Run(Check);
+        SevenZipChecks.Run(Check);
         var updateKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var updateFixture=new ModEntry {Id="aircraft.test",UpdateRepository="Author/Aircraft",UpdateVersion="1.0"};
         var otherFixture=new ModEntry {Id="aircraft.other",UpdateRepository="Author/Other",UpdateVersion="1.0"};

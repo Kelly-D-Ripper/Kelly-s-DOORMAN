@@ -74,6 +74,7 @@
     <Compile Include="src\AddonRemovalOwnership.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\AddonRemovalWorkflow.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NommMetadata.cs" Condition="'$(ServerBuild)' != 'true'" />
+    <Compile Include="src\SevenZipArchive.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NosmrReport.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\ServerDownloadResolver.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\SavedModVersions.cs" Condition="'$(ServerBuild)' != 'true'" />
