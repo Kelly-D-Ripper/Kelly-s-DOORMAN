@@ -207,13 +207,18 @@ namespace KellysJOINCHECK
             try
             {
                 var loaderVersion=info.Metadata.Version.ToString();
-                if(loaderVersion!="2.0.1" && loaderVersion!="2.1.1")throw new NotSupportedException("Blueprinter version is not supported for exact fingerprints.");
+                if(loaderVersion!="2.0.1" && loaderVersion!="2.1.1" && loaderVersion!="2.1.2")
+                    throw new NotSupportedException("Blueprinter version is not supported for exact fingerprints.");
                 var assembly=info.Instance.GetType().Assembly;
                 Patch(assembly.GetType("Blueprinter.BundleRegistry",true)!,"FastLoad",nameof(FastPostfix));
                 Patch(assembly.GetType("Blueprinter.BundleRegistry",true)!,"ScanAndLoadCoroutine",nameof(ScanPostfix));
                 Patch(assembly.GetType("Blueprinter.PatchRunner",true)!,"ApplyAllOps",nameof(OpsPostfix));
                 Patch(info.Instance.GetType(),"RunRoutine",nameof(RoutinePrefix),true);
                 var iterator=assembly.GetTypes().Single(t=>t.FullName!=null&&t.FullName.StartsWith("Blueprinter.Plugin+<RunRoutine>",StringComparison.Ordinal));
+                if(loaderVersion=="2.1.2"
+                    && (AccessTools.Field(iterator,"<completed>5__3")?.FieldType!=typeof(bool)
+                        || AccessTools.Field(iterator,"<startupFailure>5__6")?.FieldType!=typeof(string)))
+                    throw new NotSupportedException("Blueprinter completion fields did not match the verified 2.1.2 contract.");
                 Patch(iterator,"MoveNext",nameof(RoutineMoveNextPostfix));
                 harmony.Patch(AccessTools.Method(iterator,"MoveNext"),finalizer:new HarmonyMethod(typeof(GameplayFingerprintInventory),nameof(RoutineFinalizer)));
                 hooksInstalled=true;
@@ -248,6 +253,14 @@ namespace KellysJOINCHECK
         {
             var self=active;if(self==null)return;
             if(__result)return;
+            if(Chainloader.PluginInfos.TryGetValue("com.nikkorap.blueprinter",out var loader)
+                && loader.Metadata.Version.ToString()=="2.1.2"
+                && (!(Read(__instance,"<completed>5__3") is true)
+                    || Read(__instance,"<startupFailure>5__6") is string failure && failure.Length!=0))
+            {
+                self.LoadFailed();
+                return;
+            }
             self.registry=Read(__instance,"<bundleRegistry>5__3")??Read(__instance,"<bundleRegistry>5__5")??self.registry;
             self.runner=Read(__instance,"<runner>5__6")??Read(__instance,"<runner>5__9")??self.runner;
             if(!self.loadingFinished){self.loadingFinished=true;self.RequestRefresh();}

@@ -9,7 +9,7 @@ using Steamworks;
 
 namespace KellysJOINCHECK
 {
-    [BepInPlugin(Id, "Kelly's DOORMAN Server", "1.1.0")]
+    [BepInPlugin(Id, "Kelly's DOORMAN Server", "1.1.1")]
     [BepInDependency("com.nikkorap.blueprinter", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class ServerPlugin : BaseUnityPlugin
     {

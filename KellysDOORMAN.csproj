@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Version Condition="'$(ServerBuild)' != 'true'">1.4.0</Version>
-    <Version Condition="'$(ServerBuild)' == 'true'">1.1.0</Version>
+    <Version Condition="'$(ServerBuild)' == 'true'">1.1.1</Version>
     <NuGetAudit>false</NuGetAudit>
     <RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Nuclear Option</GameDir>
