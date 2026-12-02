@@ -121,7 +121,7 @@ $sourceNames += @('tests/StandaloneBundleUpdateChecks.cs')
 $sourceNames += @('tests/AutoSetupBatchChecks.cs')
 $sourceNames += @('tests/AddonRemovalChecks.cs')
 $sourceNames += @('tests/HostModLinkChecks.cs','metadata/server/DOORMAN-host-mod-links.example.json')
-$sourceNames += @('tests/SevenZipChecks.cs','tests/HostPluginChecks.cs','tests/fixtures/7z/aes.7z','tests/fixtures/7z/aeshe.7z','tests/fixtures/7z/bcj.7z','tests/fixtures/7z/bcj2.7z','tests/fixtures/7z/copy.7z','tests/fixtures/7z/lzma.7z','tests/fixtures/7z/lzma2.7z','tests/fixtures/7z/multi.7z')
+$sourceNames += @('tests/SevenZipChecks.cs','tests/HostPluginChecks.cs','tests/HostExtrasChecks.cs','tests/fixtures/7z/aes.7z','tests/fixtures/7z/aeshe.7z','tests/fixtures/7z/bcj.7z','tests/fixtures/7z/bcj2.7z','tests/fixtures/7z/copy.7z','tests/fixtures/7z/lzma.7z','tests/fixtures/7z/lzma2.7z','tests/fixtures/7z/multi.7z')
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'metadata/client/doorman.png')) { $sourceNames += 'metadata/client/doorman.png' }
 $sourceFiles = @($sourceNames | ForEach-Object { @{ From=(Join-Path $PSScriptRoot $_); To=$_ } })
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-SOURCE" $sourceFiles

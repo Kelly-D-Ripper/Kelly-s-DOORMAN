@@ -384,6 +384,10 @@ namespace KellysJOINCHECK
             AttachUpdateNotice(menu);
             log("Native Mods menu attached after completed startup.");
         }
+        // An optional add-on the server offers: the normal GitHub install flow.
+        internal void InstallOffered(string url){Open();InstallGitHub(url);}
+        internal Task<HostModLinkSet?> FetchHostLinks(HostModLinkAdvertisement advertisement)
+            =>Task.Run(()=>updates.FetchHostLinksAsync(advertisement,updateLifetime.Token),updateLifetime.Token);
         internal void Open()
         {
             try { if(ui!=null&&!ui.IsAlive){CloseMaps();ui.Dispose();ui=null;} if(ui==null) ui=new NativeModsUi(Toggle,ApplySelection,AutoMatchChanged,CheckUpdates,UpdateMod,ExitForUpdate,OpenSavedLists,SaveModList,LoadModList,DeleteModList,MapsChanged,SelectMap,RefreshMaps,ModRequisiteIssues,MapRequisiteIssues,RequisiteAction,ModDeclarations,MapDeclarations,InstallGitHub,ShowSavedVersions,UseSavedVersion,CancelGitHubInstall,DeleteAddon); ui.Show();Refresh();ui.Busy(busy); }

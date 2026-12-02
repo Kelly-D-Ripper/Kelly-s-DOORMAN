@@ -7,7 +7,9 @@
     "password (optional): only for a .7z or .zip release download, and only if its author lets you share it. Players' DOORMAN uses it to unpack that one file; anyone can read it.",
     "Links are hints. Players' DOORMAN still checks every download against this server's exact files before installing it.",
     "If the server log says the links do not fit the server rules, set publishedCopy to a public GitHub repository link and upload the server's generated DOORMAN-host-mod-links.published.json to that repository's default branch as DOORMAN-host-mod-links.json. The server then sends a short pointer instead.",
-    "To turn off the automatic hashes and doorman.json links, set AdvertiseModSources = false in kelly.nuclearoption.joincheck.server.cfg. This file is used either way.",
+    "maps (optional): extra custom map keys such as cm.swissalps.3363c1ec or IronjawSound. The server adds its mission rotation's maps itself, so players can fetch them before joining.",
+    "optional (optional): client add-ons you offer, each with name, github, description and plugin (its BepInEx GUID). Players see them as optional and choose whether to install; they are never required.",
+    "To turn off the automatic hashes, rotation maps and doorman.json links, set AdvertiseModSources = false in kelly.nuclearoption.joincheck.server.cfg. This file is used either way.",
     "JSON has no comments; unknown fields such as _help are ignored."
   ],
   "schema": 1,

@@ -11,6 +11,9 @@ namespace KellysJOINCHECK
         public string Action = "", Name = "", Instruction = "";
         public string GitHub = "", PackageId = "", Version = "";
         public bool Download=false, Bundle=false;
+        // Optional add-ons offered by the server host: never needed to join.
+        public bool Optional=false;
+        public string InstallLink="";
     }
     internal sealed class JoinSummary
     {

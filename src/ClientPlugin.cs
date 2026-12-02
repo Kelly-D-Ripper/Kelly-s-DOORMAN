@@ -288,10 +288,41 @@ namespace KellysJOINCHECK
         internal string NosmrProtocolFor(LobbyInstance target)=>Read(target,"nomm_v");
         internal string NosmrStamp(LobbyInstance target)=>Read(target,"nomm_v")+"|"+Read(target,"nomm_c")+"|"+Read(target,"nomm_h0")+Read(target,"nomm_h1");
         internal NosmrReport.Result? NosmrFor(LobbyInstance target,NosmrReport.Index index)=>NosmrReport.Read(k=>Read(target,k),index);
+        // Published copies behind dml pointers, fetched once per digest so the
+        // checklist can show the host's optional add-ons.
+        private readonly Dictionary<string,HostModLinkSet?> publishedLinks=new Dictionary<string,HostModLinkSet?>(StringComparer.Ordinal);
+        internal void StoreHostLinks(HostModLinkAdvertisement advertisement,HostModLinkSet? set){if(advertisement.PublishedRepository.Length>0)publishedLinks[advertisement.PublishedRepository+"|"+advertisement.Digest]=set;}
+        internal HostModLinkSet? KnownHostLinks(LobbyInstance target)
+        {
+            var advertisement=HostLinksFor(target);
+            if(advertisement==null)return null;
+            if(advertisement.Inline!=null)return advertisement.Inline;
+            string key=advertisement.PublishedRepository+"|"+advertisement.Digest;
+            if(publishedLinks.TryGetValue(key,out var known))return known;
+            if(mods!=null&&publishedLinks.Count<64){publishedLinks[key]=null;StartCoroutine(FetchPublishedLinks(target,advertisement,key));}
+            return null;
+        }
+        private System.Collections.IEnumerator FetchPublishedLinks(LobbyInstance target,HostModLinkAdvertisement advertisement,string key)
+        {
+            var task=mods!.FetchHostLinks(advertisement);
+            while(!task.IsCompleted)yield return null;
+            var set=task.Status==System.Threading.Tasks.TaskStatus.RanToCompletion?task.Result:null;
+            publishedLinks[key]=set;
+            if(set==null)publishedLinks.Remove(key);
+            else if(preview&&target==previewLobby)RefreshPreview(true);else if(visible&&target==lobby)RefreshReport(true);
+        }
+        private HostModOptional[] OfferedAddOns(LobbyInstance target)=>KnownHostLinks(target)?.Optional??Array.Empty<HostModOptional>();
+        internal void SetMapIssue(LobbyInstance target,MapJoinDiagnostic issue){lastMapDiagnostic=issue;lastMapTarget=target;}
         internal bool ReportedDownloadBusy=>nosmrDownloadBusy;
         private void SetupCurrentServer(){var target=CurrentServer;if(target!=null)mods?.SetupServer(target,ExpandedFor(target));}
         private void DownloadReportedMod(ModAction action)
         {
+            if(action.InstallLink.Length>0)
+            {
+                // Optional add-on: the normal Install mod / map flow, in the Mods page.
+                if(mods==null||mods.ServerSetupBusy)return;
+                visible=false;ui?.Hide();mods.InstallOffered(action.InstallLink);return;
+            }
             var target=CurrentServer;if(target==null||mods==null||nosmrDownloadBusy||mods.ServerSetupBusy)return;
             try
             {
@@ -458,6 +489,15 @@ namespace KellysJOINCHECK
                     }
                 }
             }
+            if(target!=null)
+                foreach(var item in OfferedAddOns(target))
+                {
+                    bool installed=item.Plugin.Length>0&&BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(item.Plugin);
+                    string instruction=(item.Description.Length>0?Diagnostics.Clean(item.Description)+" ":"")+(installed?"Installed.":"Offered by this server; not needed to join.");
+                    view.Actions.Add(new ModAction {Action=installed?"OPTIONAL: INSTALLED":"OPTIONAL",Name=Diagnostics.Clean(item.Name),Instruction=instruction,GitHub=item.Repository,
+                        InstallLink=installed?"":item.Url,Download=!installed&&mods!=null,Optional=true});
+                    text+="OPTIONAL: "+Diagnostics.Clean(item.Name)+" | "+item.Url+(installed?" (installed)":"")+"\n";
+                }
             // Loading diagnostics remain in the copied report and Details. They
             // do not need to consume the checklist space on every server.
             return view;

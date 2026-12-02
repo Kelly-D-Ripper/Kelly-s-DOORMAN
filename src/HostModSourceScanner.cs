@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Bootstrap;
 
@@ -13,6 +14,8 @@ namespace KellysJOINCHECK
     {
         internal DoormanSource[] Sources=Array.Empty<DoormanSource>();
         internal Dictionary<string,string> Hashes=new Dictionary<string,string>(StringComparer.Ordinal);
+        // Custom terrain keys used by the dedicated server's mission rotation.
+        internal string[] Maps=Array.Empty<string>();
         internal readonly List<string> Notes=new List<string>();
     }
 
@@ -28,6 +31,9 @@ namespace KellysJOINCHECK
         private readonly HashSet<string> hashTargets;
         private readonly string pluginRoot;
         private readonly bool automatic;
+        private string[] missionFiles=Array.Empty<string>();
+        internal const long MaxMissionBytes=32L*1024*1024;
+        private static readonly Regex MapKeyPattern=new Regex("\"MapKey\"\\s*:\\s*\\{[^{}]{0,512}?\"Path\"\\s*:\\s*\"([^\"\\\\]{1,96})\"",RegexOptions.CultureInvariant);
         internal const string PublishedFileName="DOORMAN-host-mod-links.published.json";
 
         private HostModSourceScanner(LoadedPlugin[] plugins,List<DoormanSource> embedded,HashSet<string> hashTargets,string pluginRoot,bool automatic)
@@ -52,7 +58,34 @@ namespace KellysJOINCHECK
             var targets=new HashSet<string>(StringComparer.Ordinal);
             var guids=new HashSet<string>(loaded.Select(p=>p.Guid),StringComparer.Ordinal);
             foreach(var link in host?.Links??Array.Empty<HostModLink>())if(guids.Contains(link.Id))targets.Add(link.Id);
-            return new HostModSourceScanner(loaded.ToArray(),embedded,targets,Paths.PluginPath,automatic);
+            var scanner=new HostModSourceScanner(loaded.ToArray(),embedded,targets,Paths.PluginPath,automatic);
+            if(automatic)scanner.missionFiles=RotationFiles(notes);
+            return scanner;
+        }
+        // Mission files of the dedicated server's rotation (main thread: the
+        // game's mission groups resolve paths). Built-in missions use built-in
+        // maps and have no file; hosted lobbies have no rotation.
+        private static string[] RotationFiles(List<string> notes)
+        {
+            var files=new List<string>();
+            try
+            {
+                var rotation=NuclearOption.DedicatedServer.DedicatedServerManager.Instance?.Config?.MissionRotation;
+                if(rotation==null)return Array.Empty<string>();
+                foreach(var option in rotation.Take(512))
+                {
+                    if(!option.Key.TryGetKey(out var key)||key.Group==null)continue;
+                    if(key.Group.TryGetFilePath(key,out var path)&&!string.IsNullOrEmpty(path))files.Add(path);
+                }
+            }
+            catch(Exception ex){notes.Add("Could not read the mission rotation ("+ex.GetType().Name+"); rotation maps are not advertised.");}
+            return files.Distinct(StringComparer.Ordinal).ToArray();
+        }
+        // The custom terrain a mission file names, if any.
+        internal static string MissionMap(string json)
+        {
+            var match=MapKeyPattern.Match(json??"");
+            return match.Success&&HostModLinks.ValidMapKey(match.Groups[1].Value)?match.Groups[1].Value:"";
         }
         private static byte[]? Resource(Assembly assembly)
         {
@@ -89,6 +122,19 @@ namespace KellysJOINCHECK
                 }
                 catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException||ex is ArgumentException||ex is NotSupportedException){result.Notes.Add("Could not search the plugins folder for doorman.json files ("+ex.GetType().Name+").");}
             result.Sources=sources.ToArray();
+            var maps=new SortedSet<string>(StringComparer.Ordinal);
+            foreach(var file in missionFiles)
+            {
+                try
+                {
+                    var info=new FileInfo(file);
+                    if(!info.Exists||info.Length>MaxMissionBytes)continue;
+                    string map=MissionMap(File.ReadAllText(file));
+                    if(map.Length>0)maps.Add(map);
+                }
+                catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException||ex is ArgumentException||ex is NotSupportedException){result.Notes.Add("Could not read rotation mission "+Path.GetFileName(file)+".");}
+            }
+            result.Maps=maps.Take(HostModLinks.MaxMaps).ToArray();
             var targets=new HashSet<string>(hashTargets,StringComparer.Ordinal);
             foreach(var source in sources)if(source.Plugin.Length>0)targets.Add(source.Plugin);
             foreach(var guid in targets.OrderBy(g=>g,StringComparer.Ordinal))

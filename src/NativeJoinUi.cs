@@ -248,10 +248,11 @@ namespace KellysJOINCHECK
             else
             {
                 if(overflowHelp)AddRow("STATUS","",help.text,ref y);
-                foreach (var action in summary.Actions) AddRow(action.Action,action.Name,action.Instruction,ref y,false,action);
+                foreach (var action in summary.Actions) if(!action.Optional) AddRow(action.Action,action.Name,action.Instruction,ref y,false,action);
                 if (matching) foreach (var action in summary.Matching) AddRow(action.Action,action.Name,action.Instruction,ref y);
-                if (summary.Actions.Count==0 && !matching)
+                if (summary.Actions.TrueForAll(a=>a.Optional) && !matching)
                     AddRow(summary.Status==JoinStatus.Match ? "OK" : "ASK HOST",summary.Status==JoinStatus.Match ? "Game and required mod versions" : summary.Title=="Join failed" ? "Check why joining failed" : "Get the server's mod list",summary.Status==JoinStatus.Match ? "You're ready to try joining this server." : "Copy the report below and send it to the host.",ref y);
+                foreach (var action in summary.Actions) if(action.Optional) AddRow(action.Action,action.Name,action.Instruction,ref y,false,action);
             }
             content.sizeDelta = new Vector2(0,y);
         }
@@ -271,7 +272,7 @@ namespace KellysJOINCHECK
             if(github||download)
             {
                 float top=height-6;
-                if(download){var captured=item!;var control=Button("Download mod",row,()=>downloadReported!(captured));Top((RectTransform)control.transform,12,top,-12,36);top+=42;}
+                if(download){var captured=item!;var control=Button(captured.InstallLink.Length>0?"Install add-on":"Download mod",row,()=>downloadReported!(captured));Top((RectTransform)control.transform,12,top,-12,36);top+=42;}
                 if(github){string url="https://github.com/"+item!.GitHub+"/releases";var control=Button("Visit GitHub",row,()=>Application.OpenURL(url));Top((RectTransform)control.transform,12,top,-12,36);top+=42;}
                 height=top+6;
             }

@@ -38,6 +38,25 @@ namespace KellysJOINCHECK
         // same file, named DOORMAN-host-mod-links.json, in its top folder.
         [DataMember(Name="publishedCopy")] public string PublishedCopy="";
         [DataMember(Name="mods")] public HostModLinkFileEntry[] Mods=Array.Empty<HostModLinkFileEntry>();
+        // Custom terrains players need (DOORMAN Server adds its rotation's).
+        [DataMember(Name="maps")] public string[] Maps=Array.Empty<string>();
+        // Client add-ons the host offers; players choose whether to install.
+        [DataMember(Name="optional")] public HostModOptionalEntry[] Optional=Array.Empty<HostModOptionalEntry>();
+    }
+    [DataContract]
+    internal sealed class HostModOptionalEntry
+    {
+        [DataMember(Name="name")] public string Name="";
+        [DataMember(Name="github")] public string GitHub="";
+        [DataMember(Name="description")] public string Description="";
+        // BepInEx plugin GUID, so players' DOORMAN can tell it is installed.
+        [DataMember(Name="plugin")] public string Plugin="";
+    }
+    // An optional client add-on offered by the host. Never required to join.
+    internal sealed class HostModOptional
+    {
+        internal string Name="",Repository="",Tag="",Asset="",Description="",Plugin="";
+        internal string Url=>"https://github.com/"+Repository+(Tag.Length==0?"":Asset.Length>0?"/releases/download/"+Uri.EscapeDataString(Tag)+"/"+Uri.EscapeDataString(Asset):"/releases/tag/"+Uri.EscapeDataString(Tag));
     }
 
     internal sealed class HostModLink
@@ -53,28 +72,38 @@ namespace KellysJOINCHECK
     internal sealed class HostModLinkSet
     {
         internal readonly HostModLink[] Links;
-        // Canonical text covering only the links, never the published-copy
-        // repository or file formatting. Its SHA-256 binds inline and published copies.
+        internal readonly string[] Maps;
+        internal readonly HostModOptional[] Optional;
+        // Canonical text covering the links, maps and optional add-ons, never
+        // the published-copy repository or file formatting. Its SHA-256 binds
+        // inline and published copies.
         internal readonly string Payload,Digest;
         // "Owner/Repo" holding the published copy, or empty.
         internal readonly string PublishedCopy;
-        internal HostModLinkSet(HostModLink[] links,string publishedCopy)
+        internal HostModLinkSet(HostModLink[] links,string publishedCopy,IEnumerable<string>? maps=null,IEnumerable<HostModOptional>? optional=null)
         {
             Links=links.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();
+            Maps=(maps??Array.Empty<string>()).Distinct(StringComparer.Ordinal).OrderBy(m=>m,StringComparer.Ordinal).ToArray();
+            Optional=(optional??Array.Empty<HostModOptional>()).OrderBy(o=>o.Name,StringComparer.Ordinal).ToArray();
+            if(Maps.Length>HostModLinks.MaxMaps||Optional.Length>HostModLinks.MaxOptional)throw new InvalidDataException("The host mod link list is too large.");
             var text=new StringBuilder(HostModLinks.PayloadHeader).Append('\n');
             foreach(var link in Links)text.Append(link.Id).Append('\t').Append(link.Repository).Append('\t').Append(link.Tag).Append('\t').Append(link.Asset).Append('\t').Append(link.Password).Append('\t').Append(link.Sha256).Append('\n');
+            foreach(var map in Maps)text.Append(HostModLinks.MapLine).Append('\t').Append(map).Append('\n');
+            foreach(var item in Optional)text.Append(HostModLinks.OptionalLine).Append('\t').Append(item.Name).Append('\t').Append(item.Repository).Append('\t').Append(item.Tag).Append('\t').Append(item.Asset).Append('\t').Append(item.Plugin).Append('\t').Append(item.Description).Append('\n');
             Payload=text.ToString();
             if(Encoding.UTF8.GetByteCount(Payload)>HostModLinks.MaxPayloadBytes)throw new InvalidDataException("The host mod link list is too large.");
             Digest=HostModLinks.Sha256(Encoding.UTF8.GetBytes(Payload));
             PublishedCopy=publishedCopy;
         }
+        internal bool Empty=>Links.Length==0&&Maps.Length==0&&Optional.Length==0;
     }
 
     internal static class HostModLinks
     {
         internal const string FileName="DOORMAN-host-mod-links.json";
         internal const string PayloadHeader="dml1";
-        internal const int Schema=1,MaxLinks=128,MaxFileBytes=65536,MaxPayloadBytes=32768;
+        internal const int Schema=1,MaxLinks=128,MaxFileBytes=65536,MaxPayloadBytes=32768,MaxMaps=32,MaxOptional=16,MaxName=48,MaxDescription=160;
+        internal const string MapLine="#map",OptionalLine="#optional";
         // The pointer carries a digest prefix: 96 bits still makes a forged or
         // stale copy that matches it impractical, and keeps the frame short.
         internal const int ShortDigestLength=24;
@@ -146,8 +175,34 @@ namespace KellysJOINCHECK
             var duplicates=accepted.GroupBy(l=>l.Id,StringComparer.Ordinal).Where(g=>g.Count()>1).Select(g=>g.Key).ToArray();
             foreach(var id in duplicates)notes.Add("\""+id+"\" is listed more than once; all of its links were skipped.");
             var links=accepted.Where(l=>!duplicates.Contains(l.Id,StringComparer.Ordinal)).ToArray();
-            if(links.Length==0){notes.Add(FileName+" contains no usable mod links.");return null;}
-            try{return new HostModLinkSet(links,published);}
+            var maps=new List<string>();
+            foreach(var map in (file.Maps??Array.Empty<string>()).Take(MaxMaps+1))
+            {
+                if(maps.Count==MaxMaps){notes.Add("Only "+MaxMaps.ToString(CultureInfo.InvariantCulture)+" maps are advertised.");break;}
+                if(ValidMapKey(map))maps.Add(map);
+                else notes.Add("Map \""+Clean(map??"")+"\" is not a custom map key such as cm.swissalps.3363c1ec or IronjawSound; it was skipped.");
+            }
+            var optional=new List<HostModOptional>();
+            var offered=file.Optional??Array.Empty<HostModOptionalEntry>();
+            for(int i=0;i<offered.Length;i++)
+            {
+                var entry=offered[i];string at="Optional add-on "+(i+1).ToString(CultureInfo.InvariantCulture);
+                if(entry==null){notes.Add(at+" is empty and was skipped.");continue;}
+                if(optional.Count==MaxOptional){notes.Add("Only "+MaxOptional.ToString(CultureInfo.InvariantCulture)+" optional add-ons are offered.");break;}
+                string name=(entry.Name??"").Trim(),description=(entry.Description??"").Trim(),plugin=(entry.Plugin??"").Trim();
+                if(!ValidText(name,MaxName)||name.StartsWith("#",StringComparison.Ordinal)){notes.Add(at+" needs a \"name\" of up to "+MaxName.ToString(CultureInfo.InvariantCulture)+" characters; it was skipped.");continue;}
+                at+=" ("+name+")";
+                if(description.Length>0&&!ValidText(description,MaxDescription)){notes.Add(at+" has a \"description\" longer than "+MaxDescription.ToString(CultureInfo.InvariantCulture)+" characters or with control characters; it was skipped.");continue;}
+                if(plugin.Length>0&&!ValidId(plugin)){notes.Add(at+" has an invalid \"plugin\" GUID; it was skipped.");continue;}
+                HostModLink parsed;
+                try{parsed=ParseGitHub(entry.GitHub??"");}
+                catch(InvalidDataException ex){notes.Add(at+": "+ex.Message+" It was skipped.");continue;}
+                if(!ValidLink(parsed)){notes.Add(at+" cannot be offered safely and was skipped.");continue;}
+                if(optional.Any(o=>o.Name==name)){notes.Add(at+" repeats a name; it was skipped.");continue;}
+                optional.Add(new HostModOptional {Name=name,Repository=parsed.Repository,Tag=parsed.Tag,Asset=parsed.Asset,Description=description,Plugin=plugin});
+            }
+            if(links.Length==0&&maps.Count==0&&optional.Count==0){notes.Add(FileName+" contains no usable mod links.");return null;}
+            try{return new HostModLinkSet(links,published,maps,optional);}
             catch(InvalidDataException ex){notes.Add(ex.Message);return null;}
         }
 
@@ -166,21 +221,35 @@ namespace KellysJOINCHECK
         {
             if(payload==null||Encoding.UTF8.GetByteCount(payload)>MaxPayloadBytes||!payload.EndsWith("\n",StringComparison.Ordinal))return null;
             var lines=payload.Substring(0,payload.Length-1).Split('\n');
-            if(lines[0]!=PayloadHeader||lines.Length<2||lines.Length-1>MaxLinks)return null;
-            var links=new HostModLink[lines.Length-1];
+            if(lines[0]!=PayloadHeader||lines.Length<2)return null;
+            var links=new List<HostModLink>();var maps=new List<string>();var optional=new List<HostModOptional>();
             for(int i=1;i<lines.Length;i++)
             {
                 var fields=lines[i].Split('\t');
-                if(fields.Length!=6)return null;
+                if(fields[0]==MapLine)
+                {
+                    if(fields.Length!=2||!ValidMapKey(fields[1]))return null;
+                    maps.Add(fields[1]);continue;
+                }
+                if(fields[0]==OptionalLine)
+                {
+                    if(fields.Length!=7)return null;
+                    var item=new HostModOptional {Name=fields[1],Repository=fields[2],Tag=fields[3],Asset=fields[4],Plugin=fields[5],Description=fields[6]};
+                    if(!ValidText(item.Name,MaxName)||item.Name.StartsWith("#",StringComparison.Ordinal)||item.Description.Length>0&&!ValidText(item.Description,MaxDescription)
+                        ||item.Plugin.Length>0&&!ValidId(item.Plugin)||!ValidLink(new HostModLink {Repository=item.Repository,Tag=item.Tag,Asset=item.Asset}))return null;
+                    optional.Add(item);continue;
+                }
+                if(fields.Length!=6||maps.Count>0||optional.Count>0)return null;
                 var link=new HostModLink {Id=fields[0],Repository=fields[1],Tag=fields[2],Asset=fields[3],Password=fields[4],Sha256=fields[5]};
                 if(!ValidId(link.Id)||!ValidLink(link))return null;
-                if(i>1&&string.CompareOrdinal(links[i-2].Id,link.Id)>=0)return null;
-                links[i-1]=link;
+                links.Add(link);
             }
+            if(links.Count>MaxLinks||maps.Count>MaxMaps||optional.Count>MaxOptional)return null;
+            if(links.Select(l=>l.Id).Distinct(StringComparer.Ordinal).Count()!=links.Count||optional.Select(o=>o.Name).Distinct(StringComparer.Ordinal).Count()!=optional.Count)return null;
             try
             {
-                var set=new HostModLinkSet(links,"");
-                return set.Payload==payload?set:null;
+                var set=new HostModLinkSet(links.ToArray(),"",maps,optional);
+                return set.Payload==payload&&!set.Empty?set:null;
             }
             catch(InvalidDataException){return null;}
         }
@@ -214,7 +283,16 @@ namespace KellysJOINCHECK
                 if(link.Sha256.Length>0)text.Append(", \"sha256\": \"").Append(link.Sha256).Append('"');
                 text.Append(" }");
             }
-            return text.Append("\n  ]\n}\n").ToString();
+            text.Append("\n  ],\n  \"maps\": [").Append(string.Join(", ",set.Maps.Select(m=>"\""+Json(m)+"\""))).Append("],\n  \"optional\": [");
+            for(int i=0;i<set.Optional.Length;i++)
+            {
+                var item=set.Optional[i];
+                text.Append(i==0?"\n":",\n").Append("    { \"name\": \"").Append(Json(item.Name)).Append("\", \"github\": \"").Append(Json(item.Url)).Append('"');
+                if(item.Plugin.Length>0)text.Append(", \"plugin\": \"").Append(Json(item.Plugin)).Append('"');
+                if(item.Description.Length>0)text.Append(", \"description\": \"").Append(Json(item.Description)).Append('"');
+                text.Append(" }");
+            }
+            return text.Append(set.Optional.Length>0?"\n  ]\n}\n":"]\n}\n").ToString();
         }
         private static string Json(string value)
         {
@@ -243,7 +321,13 @@ namespace KellysJOINCHECK
             return set.Links.Where(l=>!known.Contains(l.Id)).Select(l=>l.Id).ToArray();
         }
 
-        internal static bool ValidId(string? id)=>GameplayFingerprintPolicy.Text(id,GameplayFingerprintPolicy.MaxId);
+        internal static bool ValidId(string? id)=>GameplayFingerprintPolicy.Text(id,GameplayFingerprintPolicy.MaxId)&&!id!.StartsWith("#",StringComparison.Ordinal)&&id.IndexOf('\t')<0;
+        internal static bool ValidText(string? text,int max)=>text!=null&&text.Length>0&&text.Length<=max&&text==text.Trim()&&!text.Any(char.IsControl);
+        private static string Clean(string text)=>new string(text.Where(c=>!char.IsControl(c)).Take(64).ToArray());
+        // Custom terrain keys as the game requests them: cm.<id>.<hash8>
+        // (NOCustomMaps) or IronjawSound (NOMapLoader).
+        private static readonly Regex MapPattern=new Regex(@"^cm\.[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\.[0-9a-f]{8}$",RegexOptions.CultureInvariant);
+        internal static bool ValidMapKey(string? key)=>key!=null&&(key=="IronjawSound"||MapPattern.IsMatch(key));
         // Mirrors GitHubRepository and GitHubInstallLink.Parse (client-only
         // ModUpdateData.cs, which the startup helper also compiles and must not
         // change). Tests pin both parsers to identical results.

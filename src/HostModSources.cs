@@ -78,7 +78,7 @@ namespace KellysJOINCHECK
         // hashes: loaded plugin GUID -> SHA-256 of its DLL, for host-linked
         // plugins and doorman.json wrapper plugins. Content inside a wrapper
         // DLL is recognised by its fingerprint hash equalling the DLL's hash.
-        internal static HostModLinkSet? Build(HostModLinkSet? host,IEnumerable<DoormanSource> doorman,IDictionary<string,string> hashes,GameplayFingerprintSnapshot snapshot,List<string> notes,out int fromHost,out int fromDoorman)
+        internal static HostModLinkSet? Build(HostModLinkSet? host,IEnumerable<DoormanSource> doorman,IDictionary<string,string> hashes,GameplayFingerprintSnapshot snapshot,List<string> notes,out int fromHost,out int fromDoorman,IEnumerable<string>? rotationMaps=null)
         {
             fromHost=0;fromDoorman=0;
             var links=new Dictionary<string,HostModLink>(StringComparer.Ordinal);
@@ -114,14 +114,17 @@ namespace KellysJOINCHECK
                 var link=pair.Value[0].Link.Copy();link.Id=pair.Key;link.Password="";link.Sha256="";
                 links[pair.Key]=link;fromDoorman++;
             }
-            if(links.Count==0)return null;
+            var maps=(host?.Maps??Array.Empty<string>()).Concat((rotationMaps??Array.Empty<string>()).Where(HostModLinks.ValidMapKey)).Distinct(StringComparer.Ordinal).ToArray();
+            if(maps.Length>HostModLinks.MaxMaps){notes.Add("Only "+HostModLinks.MaxMaps.ToString(CultureInfo.InvariantCulture)+" maps are advertised.");maps=maps.OrderBy(m=>m,StringComparer.Ordinal).Take(HostModLinks.MaxMaps).ToArray();}
+            var optional=host?.Optional??Array.Empty<HostModOptional>();
+            if(links.Count==0&&maps.Length==0&&optional.Length==0)return null;
             var ordered=links.Values.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();
             if(ordered.Length>HostModLinks.MaxLinks)
             {
                 notes.Add("Only "+HostModLinks.MaxLinks.ToString(CultureInfo.InvariantCulture)+" of "+ordered.Length.ToString(CultureInfo.InvariantCulture)+" mod links are advertised.");
                 ordered=ordered.Take(HostModLinks.MaxLinks).ToArray();
             }
-            try{return new HostModLinkSet(ordered,host?.PublishedCopy??"");}
+            try{return new HostModLinkSet(ordered,host?.PublishedCopy??"",maps,optional);}
             catch(InvalidDataException ex){notes.Add(ex.Message);return null;}
         }
 

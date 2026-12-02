@@ -128,7 +128,7 @@ namespace KellysJOINCHECK
             if(inventory==null)return;
             var snapshot=inventory.ForWire(inventory.CurrentWire);
             notes.AddRange(scan.Notes);
-            linkSet=HostModSources.Build(hostLinks,scan.Sources,scan.Hashes,snapshot,notes,out int fromHost,out int fromDoorman);
+            linkSet=HostModSources.Build(hostLinks,scan.Sources,scan.Hashes,snapshot,notes,out int fromHost,out int fromDoorman,scan.Maps);
             foreach(var note in notes)Logger.LogWarning("Mod sources: "+note);
             if(hostLinks!=null&&snapshot.Ready&&snapshot.Complete)
                 foreach(var id in HostModLinks.Unmatched(hostLinks,snapshot,Chainloader.PluginInfos.Keys))
@@ -140,7 +140,8 @@ namespace KellysJOINCHECK
                 catch(InvalidDataException){linkInline=null;}
                 var pointer=HostModLinkProtocol.EncodePointer(linkSet);
                 linkPointer=pointer==null?null:new Advertisement(pointer,HostModLinkProtocol.Header);
-                Logger.LogInfo("Mod sources: "+linkSet.Links.Length+" GitHub link(s) ("+fromHost+" from "+HostModLinks.FileName+", "+fromDoorman+" from mod doorman.json files), digest "+linkSet.Digest.Substring(0,HostModLinks.ShortDigestLength)
+                Logger.LogInfo("Mod sources: "+linkSet.Links.Length+" GitHub link(s) ("+fromHost+" from "+HostModLinks.FileName+", "+fromDoorman+" from mod doorman.json files), "
+                    +linkSet.Maps.Length+" map(s)"+(linkSet.Maps.Length>0?" ("+string.Join(", ",linkSet.Maps)+")":"")+", "+linkSet.Optional.Length+" optional add-on(s); digest "+linkSet.Digest.Substring(0,HostModLinks.ShortDigestLength)
                     +". Inline frame "+(linkInline==null?"too large":linkInline.Bytes+" bytes")+(linkPointer==null?"; no published copy.":"; published-copy pointer "+linkPointer.Bytes+" bytes."));
                 if(linkSet.PublishedCopy.Length>0)
                 {
@@ -149,6 +150,7 @@ namespace KellysJOINCHECK
                     else Logger.LogInfo("Mod sources: for the pointer, upload "+written+" unchanged as "+HostModLinks.FileName+" to the top folder of github.com/"+linkSet.PublishedCopy+" (default branch) whenever it changes.");
                 }
             }
+            if(automatic&&scan.Maps.Length==0&&hostLinks?.Maps.Length>0!=true)Logger.LogInfo("Mod sources: the mission rotation uses no custom maps (or none could be read).");
             if(automatic&&snapshot.Ready&&snapshot.Complete)
             {
                 var others=HostModSources.Uncovered(linkSet,snapshot);

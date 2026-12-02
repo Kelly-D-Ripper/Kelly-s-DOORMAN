@@ -83,6 +83,7 @@ namespace KellysJOINCHECK
                     while(fetch!=null&&!fetch.IsCompleted&&generation==setupGeneration)yield return null;
                     if(generation!=setupGeneration)yield break;
                     if(fetch!=null&&fetch.Status==TaskStatus.RanToCompletion)hostLinks=fetch.Result;
+                    if(hostLinks!=null)owner.StoreHostLinks(linkAdvert,hostLinks);
                     if(hostLinks==null)owner.RecordSupport("Host mod links","The server's published link list at "+linkAdvert.PublishedCopyAddress+" is unavailable or does not match the server.",true);
                 }
                 // Code plugins the server runs and links with their DLL hash.
@@ -103,6 +104,28 @@ namespace KellysJOINCHECK
                     &&GameplayFingerprintSetup.AlreadyReady(wire,Compatibility.Wire,remote,loaded,pendingWork,loader.LoadingFinished))
                 {
                     armedRestart=null;armedDownloadsHeader="";
+                    // Custom maps the rotation uses: fetched one per restart, after
+                    // a second Setup mods press, through the normal map setup.
+                    var missingMaps=joinAfter?Array.Empty<string>():MissingRotationMaps(hostLinks);
+                    if(missingMaps.Length>0)
+                    {
+                        var registered=RegisteredMaps();
+                        var labels=missingMaps.Select(k=>MapJoinDiagnostic.Create(k,"Map","",registered).Name).ToArray();
+                        string approval="maps|"+owner.HostLinksHeader(target)+"|"+header;
+                        if(!ReferenceEquals(hostLinkApprovalTarget,target)||hostLinkApproval!=approval)
+                        {
+                            hostLinkApprovalTarget=target;hostLinkApproval=approval;
+                            bool several=missingMaps.Length>1;
+                            WorkflowStatus(target,"Mods ready. The server's rotation also uses "+(several?"maps":"a map")+" you don't have: "+string.Join(", ",labels)
+                                +". You can join now, but you will be disconnected when the rotation reaches "+(several?"them":"it")+". Press Setup mods again to download "+(several?"them, one per restart.":"it."));
+                            yield break;
+                        }
+                        var mapIssue=MapJoinDiagnostic.Create(missingMaps[0],"Map","",registered);
+                        owner.SetMapIssue(target,mapIssue);
+                        WorkflowStatus(target,"Setting up "+mapIssue.Name+(missingMaps.Length>1?" (1 of "+missingMaps.Length+" rotation maps; each needs a restart)":"")+"...");
+                        owner.StartCoroutine(StartRotationMap(target,expanded,mapIssue));
+                        yield break;
+                    }
                     WorkflowStatus(target,"Mods ready. Click Join server."+(pluginNeeds.Manual.Count>0?" "+string.Join(" ",pluginNeeds.Manual.Take(3)):""));
                     if(joinAfter)
                     {
@@ -441,6 +464,33 @@ namespace KellysJOINCHECK
         }
         // Unity can inspect content bundles only on the main thread. No assets
         // or plugin code are loaded; the inspected bundle is unloaded immediately.
+        // Starts the map setup once this coroutine has released the busy flag.
+        private IEnumerator StartRotationMap(LobbyInstance target,string expanded,MapJoinDiagnostic issue)
+        {
+            yield return null;
+            if(!busy)BeginMapSetup(target,expanded,issue);
+        }
+        private static RegisteredMap[] RegisteredMaps()
+            =>MapBundleBridge.ReadLoaded(out _,out _,out _).Select(m=>new RegisteredMap {Key=m.MapKey,Name=m.Name}).ToArray();
+        // Advertised rotation maps that are not registered here. Unknown while
+        // the map list is still loading, so those are not reported as missing.
+        private static string[] MissingRotationMaps(HostModLinkSet? links)
+        {
+            if(links==null||links.Maps.Length==0)return Array.Empty<string>();
+            var loaded=MapBundleBridge.ReadLoaded(out _,out var complete,out var settled);
+            var keys=new HashSet<string>(loaded.Select(m=>m.MapKey),StringComparer.Ordinal);
+            var missing=new List<string>();
+            foreach(var key in links.Maps)
+            {
+                if(key=="IronjawSound")
+                {
+                    if(!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("NOMapLoader")||!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("talamander.terrainlab.gameplay"))missing.Add(key);
+                    continue;
+                }
+                if(complete&&settled&&!keys.Contains(key))missing.Add(key);
+            }
+            return missing.ToArray();
+        }
         private static Dictionary<string,string> HashPlugins(Dictionary<string,string> paths)
         {
             var result=new Dictionary<string,string>(StringComparer.Ordinal);

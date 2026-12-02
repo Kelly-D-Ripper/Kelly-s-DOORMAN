@@ -34,6 +34,15 @@ namespace KellysJOINCHECK
             var possible=all.Where(r=>Normalize(r.Id.Substring("NOCustomMaps.".Length)).StartsWith(norm,StringComparison.Ordinal)).Take(9).ToArray();
             return possible.Length>8?Array.Empty<NommRecord>():possible;
         }
+        // The loader requirement of a map's newest catalogued release, used for
+        // a newer GitHub release that NOMNOM does not list yet.
+        internal static NommDependency? NewestExtends(NommRecord record)
+        {
+            NommArtifact? newest=null;
+            foreach(var artifact in record?.Artifacts??Array.Empty<NommArtifact>())
+                if(artifact?.Extends!=null&&(newest==null||(ModReleaseVersion.Compare(artifact.Version,newest.Version)??0)>0))newest=artifact;
+            return newest?.Extends;
+        }
         private static string Normalize(string text)=>new string((text??"").Where(c=>c!='-').Select(char.ToLowerInvariant).ToArray());
         internal static bool ReleaseNamesBuild(GitHubRelease release,string build)
         {

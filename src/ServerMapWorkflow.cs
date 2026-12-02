@@ -243,6 +243,28 @@ namespace KellysJOINCHECK
                             }
                         }
                     }
+                    if(release==null||asset==null||selected==null)
+                    {
+                        // NOMNOM can lag a map's newest release. The repository's
+                        // latest release is accepted only when its notes name this
+                        // exact map build and GitHub reports the file's SHA-256.
+                        foreach(var record in candidates)
+                        {
+                            GitHubInstallLink latestLink;
+                            try{latestLink=GitHubInstallLink.Parse("https://github.com/"+record.Owner+"/"+record.Repository);}catch(InvalidDataException){continue;}
+                            ModUpdateCheck latest;
+                            try{latest=await updates.CheckInstallLinkAsync(latestLink,token,ServerMapUpdates.MaximumMapBytes).ConfigureAwait(false);}
+                            catch(OperationCanceledException) when(token.IsCancellationRequested){throw;}
+                            catch(Exception){continue;}
+                            if(latest.Release==null||latest.Asset==null||latest.Release.Prerelease)continue;
+                            bool named=ServerMapResolver.ReleaseNamesKey(latest.Release,issue.Key)||record==knownRecord&&ServerMapResolver.ReleaseNamesBuild(latest.Release,issue.Build);
+                            string digest=latest.Asset.Digest??"";
+                            if(!named||!digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)||!ModUpdateFiles.HashValid(digest.Substring(7)))continue;
+                            if(selected!=null&&asset!.Url!=latest.Asset.Url)throw new InvalidOperationException("More than one map release claims the server's build. Visit GitHub.");
+                            selected=new NommArtifact {FileName=latest.Asset.Name,Version=latest.Release.Tag,Hash=digest,DownloadUrl=latest.Asset.Url,Extends=ServerMapResolver.NewestExtends(record)};
+                            release=latest.Release;asset=latest.Asset;repository=record.Owner+"/"+record.Repository;
+                        }
+                    }
                     if(release==null||asset==null||selected==null)throw new InvalidOperationException("No published map release identifies this exact server build. Visit GitHub.");
                     if(selected.Extends!=null&&selected.Extends.Id=="NOCustomMaps"&&!string.IsNullOrWhiteSpace(selected.Extends.Version)
                         &&(ModReleaseVersion.Compare(choice.Version,selected.Extends.Version) is not int comparison||comparison<0))
