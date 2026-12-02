@@ -1,0 +1,23 @@
+{
+  "_help": [
+    "Optional. Rename this file to DOORMAN-host-mod-links.json and restart the server; DOORMAN Server reads it once at startup.",
+    "List mods your server runs that have no DOORMAN JSON or NOMNOM entry, so joining players' DOORMAN knows where to download them.",
+    "id: the server's gameplay content ID (as shown in a player's DOORMAN Copy report) or the mod's BepInEx plugin GUID.",
+    "github: a https://github.com repository, release page or release download link. A download link pins the exact file.",
+    "Links are hints from you, the host. Players' DOORMAN still checks every download against this server's exact file fingerprints.",
+    "Links use spare server-rule space after the fingerprints. If they do not fit, the server log says so: upload this same file to GitHub and set publishedCopy to its raw.githubusercontent.com or gist link.",
+    "JSON has no comments; unknown fields such as _help are ignored."
+  ],
+  "schema": 1,
+  "publishedCopy": "",
+  "mods": [
+    {
+      "id": "example_content_id",
+      "github": "https://github.com/Owner/Repository/releases/download/1.0.0/Example_1.0.0.dll"
+    },
+    {
+      "id": "com.example.plugin",
+      "github": "https://github.com/Owner/OtherRepository/releases/tag/v2.1.0"
+    }
+  ]
+}

@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $version = '1.4.0'
-$serverVersion = '1.1.0'
+$serverVersion = '1.2.0'
 $packageVersion = '1.4.0-rc.36'
 if (!(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src\SelfUpdateRelease.cs') -Raw).Contains('Installed="'+$packageVersion+'"')) { throw 'Set SelfUpdateRelease.Installed to the package version before building.' }
 if (!$BlueprinterPath) { $BlueprinterPath = Join-Path $GameDir 'BepInEx\plugins\Blueprinter_2.0.1.dll' }
@@ -88,9 +88,9 @@ $common += @{ From=$client; To='BepInEx/plugins/KellysJOINCHECK.dll' }
 $common += @{ From=$startup; To='BepInEx/patchers/KellysDOORMANStartup.dll' }
 $common += @{ From=$restart; To='BepInEx/DOORMAN/KellysDOORMANRestart.exe' }
 $artifacts = @()
-$artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-FULL" ($common+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' })
+$artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-FULL" ($common+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-CLIENT" $common
-$artifacts += New-VerifiedPackage "KellysDOORMAN-$serverVersion-rc.36-SERVER" (($common | Where-Object { $_.To -in @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','LICENSE') })+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' })
+$artifacts += New-VerifiedPackage "KellysDOORMAN-$serverVersion-rc.36-SERVER" (($common | Where-Object { $_.To -in @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','LICENSE') })+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
 $sourceNames = @('README.md','LICENSE','.gitignore','.gitattributes','KellysDOORMAN.csproj','Build-Package.ps1','build-tools/New-CrossPlatformZip.ps1','tests/Tests.csproj','tests/Program.cs','tests/ModChecks.cs','tests/UpdateChecks.cs','tests/StartupChecks.cs','tests/NativeBrowserLayout.json','startup/DoormanStartup.csproj','startup/DoormanStartupPatcher.cs','startup/DoormanStartupPatch.cs','startup/DoormanRuntimeHooks.cs','docs/RECOVERY.md','docs/DEVELOPER.md')
 $sourceNames += @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File | ForEach-Object { 'src/'+$_.Name })
 $sourceNames += @('restart/RestartHelper.csproj','restart/Program.cs','restart/StatusWindow.cs','restart/RestartLaunchPolicy.cs','restart/SteamSessionState.cs','restart/RestartProcessFamily.cs','restart/DesktopRestartBroker.cs','tests/WorkflowChecks.cs','tests/RestartChecks.cs')
@@ -120,6 +120,7 @@ $sourceNames += @('tests/StartupUpdatePreflightChecks.cs')
 $sourceNames += @('tests/StandaloneBundleUpdateChecks.cs')
 $sourceNames += @('tests/AutoSetupBatchChecks.cs')
 $sourceNames += @('tests/AddonRemovalChecks.cs')
+$sourceNames += @('tests/HostModLinkChecks.cs','metadata/server/DOORMAN-host-mod-links.example.json')
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'metadata/client/doorman.png')) { $sourceNames += 'metadata/client/doorman.png' }
 $sourceFiles = @($sourceNames | ForEach-Object { @{ From=(Join-Path $PSScriptRoot $_); To=$_ } })
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-SOURCE" $sourceFiles

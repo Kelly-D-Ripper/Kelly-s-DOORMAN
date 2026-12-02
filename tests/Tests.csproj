@@ -57,6 +57,7 @@
     <Compile Include="..\restart\RestartProcessFamily.cs" Link="RestartProcessFamily.cs" />
     <Compile Include="..\src\MenuScene.cs" Link="MenuScene.cs" />
     <Compile Include="..\src\ModUpdateData.cs" Link="ModUpdateData.cs" />
+    <Compile Include="..\src\HostModLinks.cs" Link="HostModLinks.cs" />
     <Compile Include="..\src\ModUpdateFiles.cs" Link="ModUpdateFiles.cs" />
     <Compile Include="..\src\StandaloneBundleUpdates.cs" Link="StandaloneBundleUpdates.cs" />
     <Compile Include="..\src\AutoSetupBatch.cs" Link="AutoSetupBatch.cs" />

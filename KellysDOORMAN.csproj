@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Version Condition="'$(ServerBuild)' != 'true'">1.4.0</Version>
-    <Version Condition="'$(ServerBuild)' == 'true'">1.1.1</Version>
+    <Version Condition="'$(ServerBuild)' == 'true'">1.2.0</Version>
     <NuGetAudit>false</NuGetAudit>
     <RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Nuclear Option</GameDir>
@@ -44,6 +44,7 @@
     <Compile Include="src\SavedModLists.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\InstalledContentMetadata.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\InstalledFilePolicy.cs" />
+    <Compile Include="src\HostModLinks.cs" />
     <Compile Include="src\ModListWorkflow.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NativeModListsUi.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NativeScrollbars.cs" Condition="'$(ServerBuild)' != 'true'" />

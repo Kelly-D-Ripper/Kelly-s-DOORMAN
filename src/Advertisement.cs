@@ -76,9 +76,11 @@ namespace KellysJOINCHECK
         internal readonly int Bytes;
         private GameplayPublicationBudget(Advertisement? legacy,Advertisement? fingerprints,bool marker,int bytes)
         {Legacy=legacy;Fingerprints=fingerprints;HasMarker=marker;Bytes=bytes;}
-        internal static GameplayPublicationBudget Select(Dictionary<string,string> game,Advertisement? legacy,Advertisement? fingerprints,Advertisement? unavailable,int legacySlots,int fingerprintSlots,Advertisement? compact=null)
+        internal static GameplayPublicationBudget Select(Dictionary<string,string> game,Advertisement? legacy,Advertisement? fingerprints,Advertisement? unavailable,int legacySlots,int fingerprintSlots,Advertisement? compact=null,int reservedBytes=0)
         {
-            int used=0;
+            // reservedBytes covers lower-priority DOORMAN keys (host mod links) that
+            // already occupy rules; fingerprints must still fit alongside them.
+            int used=Math.Max(0,reservedBytes);
             foreach(var pair in game)
                 if(pair.Key!=Marker&&!OwnedKey(pair.Key))used+=Encoding.UTF8.GetByteCount(pair.Key)+Encoding.UTF8.GetByteCount(pair.Value??"");
             int markerBytes=Encoding.UTF8.GetByteCount(Marker)+Encoding.UTF8.GetByteCount(GameplayFingerprintPolicy.Scope);
@@ -106,7 +108,23 @@ namespace KellysJOINCHECK
             var result=new HashSet<string>(StringComparer.Ordinal){Protocol.Header,GameplayFingerprintProtocol.Header};
             for(int i=0;i<Protocol.MaxChunks;i++)result.Add(Protocol.Key(i));
             for(int i=0;i<GameplayFingerprintProtocol.MaxChunks;i++)result.Add(GameplayFingerprintProtocol.Key(i));
+            result.Add(HostModLinkProtocol.Header);
+            for(int i=0;i<HostModLinkProtocol.MaxChunks;i++)result.Add(HostModLinkProtocol.Key(i));
             return result;
+        }
+    }
+    internal static class HostModLinkBudget
+    {
+        // Host links have the lowest priority. They use only the rule bytes
+        // left after fingerprints and legacy details, never displacing them.
+        // floor is what the link keys already occupy (and the fingerprint
+        // budget reserved); the inline list wins over the published pointer.
+        internal static Advertisement? Select(int spare,int floor,int slots,Advertisement? inline,Advertisement? pointer)
+        {
+            int available=spare+Math.Max(0,floor);
+            if(inline!=null&&inline.ReservedBytes(slots)<=available)return inline;
+            if(pointer!=null&&pointer.ReservedBytes(slots)<=available)return pointer;
+            return null;
         }
     }
     internal sealed class AdvertisementCache

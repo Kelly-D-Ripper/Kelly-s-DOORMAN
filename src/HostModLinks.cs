@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace KellysJOINCHECK
+{
+    // A server host's own GitHub links for content that has no doorman.json
+    // or catalogue record. These are download HINTS supplied by the host, not
+    // verification. A client may only use one for a github.com release asset of
+    // the named repository, after the player agrees, and must still prove the
+    // downloaded bytes against the server's exact gameplay fingerprints
+    // (ServerDownloadProof) before anything is staged or installed.
+    [DataContract]
+    internal sealed class HostModLinkFileEntry
+    {
+        [DataMember(Name="id")] public string Id="";
+        [DataMember(Name="github")] public string GitHub="";
+    }
+    [DataContract]
+    internal sealed class HostModLinkFile
+    {
+        [DataMember(Name="schema")] public int Schema=0;
+        [DataMember(Name="publishedCopy")] public string PublishedCopy="";
+        [DataMember(Name="mods")] public HostModLinkFileEntry[] Mods=Array.Empty<HostModLinkFileEntry>();
+    }
+
+    internal sealed class HostModLink
+    {
+        // Id is the server's gameplay content ID or BepInEx plugin GUID.
+        // Repository/Tag/Asset carry exactly the client's GitHubInstallLink fields.
+        internal string Id="",Repository="",Tag="",Asset="";
+    }
+
+    internal sealed class HostModLinkSet
+    {
+        internal readonly HostModLink[] Links;
+        // Canonical text covering only the links, never the published-copy
+        // URL or file formatting. Its SHA-256 binds inline and published copies.
+        internal readonly string Payload,Digest;
+        internal readonly string PublishedCopy;
+        internal HostModLinkSet(HostModLink[] links,string publishedCopy)
+        {
+            Links=links.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();
+            var text=new StringBuilder(HostModLinks.PayloadHeader).Append('\n');
+            foreach(var link in Links)text.Append(link.Id).Append('\t').Append(link.Repository).Append('\t').Append(link.Tag).Append('\t').Append(link.Asset).Append('\n');
+            Payload=text.ToString();
+            if(Encoding.UTF8.GetByteCount(Payload)>HostModLinks.MaxPayloadBytes)throw new InvalidDataException("The host mod link list is too large.");
+            Digest=HostModLinks.Sha256(Encoding.UTF8.GetBytes(Payload));
+            PublishedCopy=publishedCopy;
+        }
+    }
+
+    internal static class HostModLinks
+    {
+        internal const string FileName="DOORMAN-host-mod-links.json";
+        internal const string PayloadHeader="dml1";
+        internal const int Schema=1,MaxLinks=128,MaxFileBytes=65536,MaxPayloadBytes=32768,MaxUrl=512;
+        private static readonly UTF8Encoding utf8=new UTF8Encoding(false,true);
+
+        // Server startup only. A missing file is the normal "feature off" state
+        // and is silent; any other problem is reported to the host's log.
+        internal static HostModLinkSet? LoadConfigured(string configRoot,List<string> notes)
+        {
+            string path=Path.Combine(configRoot,FileName);
+            if(!File.Exists(path))return null;
+            byte[] bytes;
+            try
+            {
+                if(new FileInfo(path).Length>MaxFileBytes){notes.Add(FileName+" is larger than 64 KiB and was ignored.");return null;}
+                bytes=File.ReadAllBytes(path);
+            }
+            catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException)
+            {notes.Add(FileName+" could not be read ("+ex.GetType().Name+").");return null;}
+            return Parse(bytes,notes);
+        }
+
+        // Shared by the server (local file) and a client (published copy), so
+        // both derive the same canonical links and digest from the same bytes.
+        internal static HostModLinkSet? Parse(byte[] bytes,List<string> notes)
+        {
+            HostModLinkFile file;
+            try
+            {
+                if(bytes.Length>MaxFileBytes)throw new InvalidDataException("larger than 64 KiB");
+                string text=utf8.GetString(bytes).TrimStart('﻿');
+                using var stream=new MemoryStream(Encoding.UTF8.GetBytes(text));
+                var serializer=new DataContractJsonSerializer(typeof(HostModLinkFile),new DataContractJsonSerializerSettings {MaxItemsInObjectGraph=4096});
+                file=(HostModLinkFile)serializer.ReadObject(stream)!;
+                if(file==null)throw new InvalidDataException("empty document");
+            }
+            catch(Exception ex)when(ex is SerializationException||ex is InvalidDataException||ex is ArgumentException||ex is DecoderFallbackException||ex is InvalidCastException||ex is System.Xml.XmlException)
+            {notes.Add(FileName+" is not valid JSON ("+ex.Message.Split('\n')[0].Trim()+").");return null;}
+            if(file.Schema!=Schema){notes.Add(FileName+" needs \"schema\": 1.");return null;}
+            string published="";
+            if(!string.IsNullOrEmpty(file.PublishedCopy))
+            {
+                published=PublishedCopyUrl(file.PublishedCopy);
+                if(published.Length==0)notes.Add("\"publishedCopy\" must be an https://raw.githubusercontent.com or https://gist.githubusercontent.com .json link without a query; it was ignored.");
+            }
+            var entries=file.Mods??Array.Empty<HostModLinkFileEntry>();
+            if(entries.Length>MaxLinks)notes.Add("Only the first "+MaxLinks.ToString(CultureInfo.InvariantCulture)+" of "+entries.Length.ToString(CultureInfo.InvariantCulture)+" mod links are used.");
+            var accepted=new List<HostModLink>();
+            for(int i=0;i<entries.Length&&i<MaxLinks;i++)
+            {
+                var entry=entries[i];string at="Mod link "+(i+1).ToString(CultureInfo.InvariantCulture);
+                if(entry==null){notes.Add(at+" is empty and was skipped.");continue;}
+                string id=entry.Id??"";
+                if(!ValidId(id)){notes.Add(at+" has a missing or invalid \"id\" and was skipped.");continue;}
+                at+=" ("+id+")";
+                HostModLink value;
+                try{value=ParseGitHub(entry.GitHub??"");value.Id=id;}
+                catch(InvalidDataException ex){notes.Add(at+": "+ex.Message+" It was skipped.");continue;}
+                if(!ValidLink(value)){notes.Add(at+" cannot be advertised safely and was skipped.");continue;}
+                if(value.Tag.Length==0)notes.Add(at+" names no release; clients must search the repository's releases for the server's exact file.");
+                accepted.Add(value);
+            }
+            // An ID listed twice is ambiguous; neither copy is trusted.
+            var duplicates=accepted.GroupBy(l=>l.Id,StringComparer.Ordinal).Where(g=>g.Count()>1).Select(g=>g.Key).ToArray();
+            foreach(var id in duplicates)notes.Add("\""+id+"\" is listed more than once; all of its links were skipped.");
+            var links=accepted.Where(l=>!duplicates.Contains(l.Id,StringComparer.Ordinal)).ToArray();
+            if(links.Length==0){notes.Add(FileName+" contains no usable mod links.");return null;}
+            try{return new HostModLinkSet(links,published);}
+            catch(InvalidDataException ex){notes.Add(ex.Message);return null;}
+        }
+
+        // A client accepts a fetched published copy only if its links produce
+        // exactly the digest the server advertised.
+        internal static HostModLinkSet? FromPublishedCopy(byte[] bytes,string digest)
+        {
+            if(bytes==null||!Hex(digest))return null;
+            var set=Parse(bytes,new List<string>());
+            return set!=null&&set.Digest==digest?set:null;
+        }
+
+        // Strict reader for the advertised canonical payload: sorted, unique
+        // and individually valid, or rejected entirely.
+        internal static HostModLinkSet? FromPayload(string payload)
+        {
+            if(payload==null||Encoding.UTF8.GetByteCount(payload)>MaxPayloadBytes||!payload.EndsWith("\n",StringComparison.Ordinal))return null;
+            var lines=payload.Substring(0,payload.Length-1).Split('\n');
+            if(lines[0]!=PayloadHeader||lines.Length<2||lines.Length-1>MaxLinks)return null;
+            var links=new HostModLink[lines.Length-1];
+            for(int i=1;i<lines.Length;i++)
+            {
+                var fields=lines[i].Split('\t');
+                if(fields.Length!=4)return null;
+                var link=new HostModLink {Id=fields[0],Repository=fields[1],Tag=fields[2],Asset=fields[3]};
+                if(!ValidId(link.Id)||!ValidLink(link))return null;
+                if(i>1&&string.CompareOrdinal(links[i-2].Id,link.Id)>=0)return null;
+                links[i-1]=link;
+            }
+            try
+            {
+                var set=new HostModLinkSet(links,"");
+                return set.Payload==payload?set:null;
+            }
+            catch(InvalidDataException){return null;}
+        }
+
+        internal static string PublishedCopyUrl(string? text)
+        {
+            if(string.IsNullOrWhiteSpace(text)||text!.Length>MaxUrl||!Uri.TryCreate(text.Trim(),UriKind.Absolute,out var uri))return "";
+            if(uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0)return "";
+            if(!uri.Host.Equals("raw.githubusercontent.com",StringComparison.OrdinalIgnoreCase)&&!uri.Host.Equals("gist.githubusercontent.com",StringComparison.OrdinalIgnoreCase))return "";
+            if(!uri.AbsolutePath.EndsWith(".json",StringComparison.OrdinalIgnoreCase)||uri.AbsolutePath.Contains("/../")||uri.AbsolutePath.Trim('/').Split('/').Length<3)return "";
+            string canonical=uri.AbsoluteUri;
+            return canonical.Length<=MaxUrl&&canonical.All(c=>c>' '&&c<0x7f)?canonical:"";
+        }
+
+        // IDs the host linked that this server has not loaded. Clients only
+        // ask for links to content the server's fingerprints require.
+        internal static string[] Unmatched(HostModLinkSet set,GameplayFingerprintSnapshot snapshot,IEnumerable<string> pluginIds)
+        {
+            var known=new HashSet<string>(pluginIds??Array.Empty<string>(),StringComparer.Ordinal);
+            foreach(var record in snapshot.Records??Array.Empty<GameplayFileRecord>())if(record!=null)known.Add(record.Id);
+            foreach(var content in snapshot.ContentSelection??Array.Empty<GameplayContentVersion>())if(content!=null)known.Add(content.Id);
+            return set.Links.Where(l=>!known.Contains(l.Id)).Select(l=>l.Id).ToArray();
+        }
+
+        internal static bool ValidId(string? id)=>GameplayFingerprintPolicy.Text(id,GameplayFingerprintPolicy.MaxId);
+        // Mirrors GitHubRepository and GitHubInstallLink.Parse (client-only
+        // ModUpdateData.cs, which the startup helper also compiles and must not
+        // change). Tests pin both parsers to identical results.
+        private static readonly Regex RepositoryPattern=new Regex(@"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$",RegexOptions.CultureInvariant);
+        internal static bool ValidRepository(string? repository)=>repository!=null&&RepositoryPattern.IsMatch(repository)&&repository.Split('/')[1]!="."&&repository.Split('/')[1]!="..";
+        internal static HostModLink ParseGitHub(string text)
+        {
+            if(string.IsNullOrWhiteSpace(text)||text.Length>2048||!Uri.TryCreate(text.Trim(),UriKind.Absolute,out var uri)||uri.Query.Length>0||uri.Fragment.Length>0)
+                throw new InvalidDataException("Paste a GitHub repository or release link.");
+            if(uri.Scheme!="https"||!uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)||!uri.IsDefaultPort||uri.UserInfo.Length!=0)
+                throw new InvalidDataException("Use an https://github.com repository or release link.");
+            string[] parts=uri.AbsolutePath.Trim('/').Split('/');
+            if(parts.Length<2)throw new InvalidDataException("Use an https://github.com repository or release link.");
+            string repository=parts[0]+"/"+parts[1];
+            if(repository.EndsWith(".git",StringComparison.OrdinalIgnoreCase))repository=repository.Substring(0,repository.Length-4);
+            if(!ValidRepository(repository))throw new InvalidDataException("Use an https://github.com repository or release link.");
+            var result=new HostModLink {Repository=repository};
+            if(parts.Length==2||(parts.Length==3&&parts[2]=="releases")||(parts.Length==4&&parts[2]=="releases"&&parts[3]=="latest"))return result;
+            if((parts.Length==5||parts.Length==6)&&parts[2]=="releases"&&(parts[3]=="tag"&&parts.Length==5||parts[3]=="download"&&parts.Length==6))
+            {
+                result.Tag=Uri.UnescapeDataString(parts[4]);
+                if(result.Tag.Length==0||result.Tag.Length>128||result.Tag.Any(c=>!(char.IsLetterOrDigit(c)||"._+-".Contains(c))))throw new InvalidDataException("That release tag needs manual installation.");
+                if(parts.Length==6){result.Asset=Uri.UnescapeDataString(parts[5]);if(result.Asset.Length==0||result.Asset.Length>160||result.Asset.Any(c=>char.IsControl(c)||c=='/'||c=='\\'||c==':'))throw new InvalidDataException("Invalid release asset name.");}
+                return result;
+            }
+            throw new InvalidDataException("Use a repository, release page or release download link.");
+        }
+        private static bool ValidLink(HostModLink link)
+        {
+            if(!ValidRepository(link.Repository))return false;
+            if(link.Tag.Length>128||link.Tag.Any(c=>!(char.IsLetterOrDigit(c)||"._+-".IndexOf(c)>=0)))return false;
+            if(link.Asset.Length>160||link.Asset.Any(c=>char.IsControl(c)||c=='/'||c=='\\'||c==':')||link.Asset!=link.Asset.Trim())return false;
+            return link.Asset.Length==0||link.Tag.Length>0;
+        }
+        internal static bool Hex(string? text)=>text!=null&&text.Length==64&&text.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
+        internal static string Sha256(byte[] bytes)
+        {
+            using var sha=SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+        }
+    }
+
+    internal sealed class HostModLinkAdvertisement
+    {
+        internal HostModLinkSet? Inline;
+        internal string PublishedCopy="",Digest="";
+    }
+
+    // Wire format, published after (and never instead of) fingerprints:
+    //   dml   = "1:<chunks>:<sha256>"  inline: chunks are base64(deflate(payload))
+    //           "u:<chunks>:<sha256>"  pointer: chunks are the published-copy URL
+    //   dml00..dml31 = 96-character chunks; the header is written last.
+    // The digest is always over the canonical payload, so a client verifies an
+    // inline frame and a fetched published copy in exactly the same way.
+    internal static class HostModLinkProtocol
+    {
+        public const string Header="dml";
+        public const int MaxChunks=32,ChunkSize=96;
+        private static readonly UTF8Encoding utf8=new UTF8Encoding(false,true);
+        public static string Key(int index)
+        {
+            if(index<0||index>=MaxChunks)throw new ArgumentOutOfRangeException(nameof(index));
+            return Header+index.ToString("D2",CultureInfo.InvariantCulture);
+        }
+        public static bool IsKey(string key)
+        {
+            if(key==Header)return true;
+            if(key==null||key.Length!=5||!key.StartsWith(Header,StringComparison.Ordinal))return false;
+            return int.TryParse(key.Substring(3),NumberStyles.None,CultureInfo.InvariantCulture,out int index)&&index<MaxChunks;
+        }
+        // Bytes an emptied frame keeps occupying in the server's rules.
+        public static int EmptyBytes(int slots)=>Header.Length+Math.Max(0,slots)*5;
+
+        public static Dictionary<string,string> EncodeInline(HostModLinkSet set)
+        {
+            byte[] bytes=utf8.GetBytes(set.Payload);
+            using var stream=new MemoryStream();
+            using(var zip=new DeflateStream(stream,CompressionLevel.Optimal,true))zip.Write(bytes,0,bytes.Length);
+            return Frame("1",Convert.ToBase64String(stream.ToArray()),set.Digest);
+        }
+        public static Dictionary<string,string>? EncodePointer(HostModLinkSet set)
+            =>set.PublishedCopy.Length==0?null:Frame("u",set.PublishedCopy,set.Digest);
+        private static Dictionary<string,string> Frame(string kind,string body,string digest)
+        {
+            int count=(body.Length+ChunkSize-1)/ChunkSize;
+            if(count<1||count>MaxChunks)throw new InvalidDataException("Host mod links exceed the metadata transport limit.");
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            for(int i=0;i<count;i++)result.Add(Key(i),body.Substring(i*ChunkSize,Math.Min(ChunkSize,body.Length-i*ChunkSize)));
+            result.Add(Header,kind+":"+count.ToString(CultureInfo.InvariantCulture)+":"+digest);
+            return result;
+        }
+
+        public static HostModLinkAdvertisement? Decode(Func<string,string> read)
+        {
+            if(read==null)return null;
+            try
+            {
+                string header=read(Header)??"";
+                if(header.Length==0||header.Length>127)return null;
+                var frame=header.Split(':');
+                if(frame.Length!=3||frame[0]!="1"&&frame[0]!="u"||!int.TryParse(frame[1],NumberStyles.None,CultureInfo.InvariantCulture,out int count)
+                    ||count<1||count>MaxChunks||frame[1]!=count.ToString(CultureInfo.InvariantCulture)||!HostModLinks.Hex(frame[2]))return null;
+                var body=new StringBuilder();
+                for(int i=0;i<count;i++)
+                {
+                    string part=read(Key(i))??"";
+                    if(part.Length==0||part.Length>ChunkSize||i<count-1&&part.Length!=ChunkSize)return null;
+                    body.Append(part);
+                }
+                // A changed header means the chunks may mix two generations.
+                if(read(Header)!=header)return null;
+                if(frame[0]=="u")
+                {
+                    string url=body.ToString();
+                    return HostModLinks.PublishedCopyUrl(url)==url?new HostModLinkAdvertisement {PublishedCopy=url,Digest=frame[2]}:null;
+                }
+                byte[] compressed=Convert.FromBase64String(body.ToString());
+                if(Convert.ToBase64String(compressed)!=body.ToString())return null;
+                using var input=new MemoryStream(compressed);
+                using var zip=new DeflateStream(input,CompressionMode.Decompress);
+                using var output=new MemoryStream();
+                var buffer=new byte[512];int n;
+                while((n=zip.Read(buffer,0,buffer.Length))>0)
+                {
+                    if(output.Length+n>HostModLinks.MaxPayloadBytes)return null;
+                    output.Write(buffer,0,n);
+                }
+                byte[] payload=output.ToArray();
+                if(HostModLinks.Sha256(payload)!=frame[2])return null;
+                var set=HostModLinks.FromPayload(utf8.GetString(payload));
+                return set==null?null:new HostModLinkAdvertisement {Inline=set,Digest=set.Digest};
+            }
+            catch(Exception ex)when(ex is IOException||ex is InvalidDataException||ex is FormatException||ex is ArgumentException||ex is DecoderFallbackException){return null;}
+        }
+    }
+}

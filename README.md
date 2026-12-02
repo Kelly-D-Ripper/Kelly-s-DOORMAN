@@ -8,7 +8,7 @@ A server browser and mod manager for Nuclear Option. Because "incorrect version"
 2. Close the game. Extract this ZIP into your Nuclear Option folder and replace old DOORMAN files. Keep your configs.
 3. Launch through Steam. Remove duplicate JOINCHECK DLLs. Keep both helpers.
 
-FULL includes client and hosting support. CLIENT is for players.
+FULL includes client and hosting support. CLIENT is for players. Hosts can link unlisted mods: see `BepInEx/config/DOORMAN-host-mod-links.example.json`.
 
 ## Use
 

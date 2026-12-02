@@ -26,6 +26,7 @@ internal static class Program
         if(args.Length==3&&args[0]=="--real-shipyard-probe")return ShipyardSetupChecks.RealProbe(args[1],args[2]);
         if(args.Length==2&&args[0]=="--real-update-probe")return UpdateRegression.RealVersionProbe(args[1]);
         AddonRemovalChecks.Run(Check,args[1]);
+        HostModLinkChecks.Run(Check);
         var updateKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var updateFixture=new ModEntry {Id="aircraft.test",UpdateRepository="Author/Aircraft",UpdateVersion="1.0"};
         var otherFixture=new ModEntry {Id="aircraft.other",UpdateRepository="Author/Other",UpdateVersion="1.0"};
@@ -236,14 +237,15 @@ internal static class Program
         Check(!serverPaths.Any(i=>i.Operand is MethodReference m && m.DeclaringType.Name.Contains("DisplayClass")), "server callbacks use cached observers without per-advertisement capturing closures");
         Check(!serverPaths.Any(i=>i.Operand is MethodReference m && (m.Name=="get_version" || m.Name=="get_Wire" || (m.Name=="Expanded" && m.Parameters.Count==0))), "server does not repeatedly call the Blueprinter-patched version getter");
         Check(!Calls(host,"InvokeRepeating"), "server has no recurring fingerprint polling timer");
+        Check(host.MainModule.GetType("KellysJOINCHECK.HostModLinkProtocol")!=null && client.MainModule.GetType("KellysJOINCHECK.HostModLinkProtocol")!=null && client.MainModule.GetType("KellysJOINCHECK.GitHubInstallLink")!=null, "server and client share the host mod link protocol and GitHub link rules");
         Check(!hostTypes.SelectMany(t=>t.Methods).Where(m=>m.HasBody).SelectMany(m=>m.Body.Instructions).Any(i=>i.Operand is MethodReference m && m.DeclaringType.FullName.StartsWith("System.Net.")), "server fingerprint checks make no extra HTTP or socket requests");
         Check(!serverPaths.Any(i=>i.Operand is MethodReference m && (m.DeclaringType.FullName.StartsWith("System.IO.File")||m.DeclaringType.FullName.StartsWith("Mono.Cecil")||m.DeclaringType.FullName.StartsWith("System.Security.Cryptography"))), "server advertisement callbacks do not read, inspect or hash files");
-        Check(client.Name.Version.ToString(3)=="1.4.0" && host.Name.Version.ToString(3)=="1.1.1", "candidate client and fingerprint server versions are distinct");
+        Check(client.Name.Version.ToString(3)=="1.4.0" && host.Name.Version.ToString(3)=="1.2.0", "candidate client and fingerprint server versions are distinct");
         var clientMetadata = client.MainModule.GetType("KellysJOINCHECK.ClientPlugin").CustomAttributes.Single(a=>a.AttributeType.FullName=="BepInEx.BepInPlugin").ConstructorArguments;
         var serverMetadata = host.MainModule.GetType("KellysJOINCHECK.ServerPlugin").CustomAttributes.Single(a=>a.AttributeType.FullName=="BepInEx.BepInPlugin").ConstructorArguments;
         Check((string)clientMetadata[0].Value=="kelly.nuclearoption.joincheck" && (string)serverMetadata[0].Value=="kelly.nuclearoption.joincheck.server", "rename retains distinct legacy plugin IDs and existing config ownership");
         Check((string)clientMetadata[1].Value=="Kelly's DOORMAN" && (string)serverMetadata[1].Value=="Kelly's DOORMAN Server", "both displayed plugin names use the new branding");
-        Check((string)clientMetadata[2].Value=="1.4.0" && (string)serverMetadata[2].Value=="1.1.1", "BepInEx loader metadata matches each component's numeric version");
+        Check((string)clientMetadata[2].Value=="1.4.0" && (string)serverMetadata[2].Value=="1.2.0", "BepInEx loader metadata matches each component's numeric version");
         Check(!Diagnostics.Compare(server,local).Contains('\u2014'), "public diagnostics use plain punctuation");
         Check(!Calls(client, "set_version") && !Calls(host, "set_version"), "compatibility identifier not replaced");
         Check(Calls(client,"GetWorldCorners") && Calls(client,"GetPreferredValues"), "native docking and wrapping present");
