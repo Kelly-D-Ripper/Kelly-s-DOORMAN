@@ -70,11 +70,40 @@ namespace KellysJOINCHECK
                     ||DisabledRestoreQueue.Read(Paths.ConfigPath).Length>0
                     ||ServerSetupFiles.Pending(Paths.ConfigPath)!=null
                     ||SelfUpdateTransaction.Pending(Paths.CachePath);
+                // The server's GitHub links (DOORMAN Server 1.2+): inline, or the
+                // published copy behind its pointer, accepted only if it matches.
+                HostModLinkSet? hostLinks=null;
+                var linkAdvert=owner.HostLinksFor(target);
+                if(linkAdvert?.Inline!=null)hostLinks=linkAdvert.Inline;
+                else if(linkAdvert!=null&&linkAdvert.PublishedRepository.Length>0)
+                {
+                    Message(target,"Reading the server's mod links...");
+                    Task<HostModLinkSet?>? fetch=null;
+                    try{fetch=updates.FetchHostLinksAsync(linkAdvert,serverDownloadCancel!.Token);}catch(Exception ex){owner.RecordSupport("Host mod links","Could not read "+linkAdvert.PublishedCopyAddress+": "+ex.Message,true);}
+                    while(fetch!=null&&!fetch.IsCompleted&&generation==setupGeneration)yield return null;
+                    if(generation!=setupGeneration)yield break;
+                    if(fetch!=null&&fetch.Status==TaskStatus.RanToCompletion)hostLinks=fetch.Result;
+                    if(hostLinks==null)owner.RecordSupport("Host mod links","The server's published link list at "+linkAdvert.PublishedCopyAddress+" is unavailable or does not match the server.",true);
+                }
+                // Code plugins the server runs and links with their DLL hash.
+                var pluginNeeds=new ServerDownloadPlan();
+                if(hostLinks!=null&&hostLinks.Links.Any(l=>l.Sha256.Length>0))
+                {
+                    var wantedIds=new HashSet<string>(hostLinks.Links.Where(l=>l.Sha256.Length>0).Select(l=>l.Id),StringComparer.Ordinal);
+                    var installedPaths=BepInEx.Bootstrap.Chainloader.PluginInfos.Values.Where(i=>i?.Metadata!=null&&wantedIds.Contains(i.Metadata.GUID)&&!string.IsNullOrEmpty(i.Location))
+                        .GroupBy(i=>i.Metadata.GUID).Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.First().Location,StringComparer.Ordinal);
+                    var hashTask=Task.Run(()=>HashPlugins(installedPaths),updateLifetime.Token);
+                    while(!hashTask.IsCompleted&&generation==setupGeneration)yield return null;
+                    if(generation!=setupGeneration)yield break;
+                    var installedHashes=hashTask.Status==TaskStatus.RanToCompletion?hashTask.Result:new Dictionary<string,string>(StringComparer.Ordinal);
+                    pluginNeeds=ServerDownloadResolver.HostPlugins(hostLinks,remote,installedHashes,installedPaths,pending.ToLookup(p=>p.Plugin,p=>p.NewHash,StringComparer.Ordinal));
+                }
                 if(target.HostVersion==wire&&owner.GameplayHeader(target)==header
+                    &&pluginNeeds.Candidates.Count==0
                     &&GameplayFingerprintSetup.AlreadyReady(wire,Compatibility.Wire,remote,loaded,pendingWork,loader.LoadingFinished))
                 {
                     armedRestart=null;armedDownloadsHeader="";
-                    WorkflowStatus(target,"Mods ready. Click Join server.");
+                    WorkflowStatus(target,"Mods ready. Click Join server."+(pluginNeeds.Manual.Count>0?" "+string.Join(" ",pluginNeeds.Manual.Take(3)):""));
                     if(joinAfter)
                     {
                         owner.HideServerWorkflow();retrying=true;
@@ -95,7 +124,7 @@ namespace KellysJOINCHECK
                 if(availableTask.IsCanceled||availableTask.IsFaulted)
                 {armedRestart=null;WorkflowStatus(target,"Exact installed files could not be checked. No mod selection was changed.",true);yield break;}
                 var result=GameplayFingerprintSetup.Prepare(remote,availableTask.Result,loaded);
-                if(!result.CanSetup)
+                if(!result.CanSetup||pluginNeeds.Candidates.Count>0)
                 {
                     // The advertised content IDs and published registry are
                     // download hints. The host's complete hash is still the
@@ -112,32 +141,20 @@ namespace KellysJOINCHECK
                     string protocol=owner.NosmrProtocolFor(target);var host=protocol=="2"?owner.NosmrFor(target,index):null;
                     if(protocol.Length>0&&(protocol!="2"||host==null||!host.Verified))
                     {armedRestart=null;WorkflowStatus(target,"The host's mod list is incomplete or could not be verified. Refresh the server and try again.",true);owner.RecordSupport("Automatic mod downloads","Host NOSMR metadata unavailable or unverified.",true);yield break;}
-                    HostModLinkSet? hostLinks=null;
-                    var linkAdvert=owner.HostLinksFor(target);
-                    if(linkAdvert?.Inline!=null)hostLinks=linkAdvert.Inline;
-                    else if(linkAdvert!=null&&linkAdvert.PublishedRepository.Length>0)
-                    {
-                        Message(target,"Reading the server's mod links...");
-                        Task<HostModLinkSet?>? fetch=null;
-                        try{fetch=updates.FetchHostLinksAsync(linkAdvert,serverDownloadCancel!.Token);}catch(Exception ex){owner.RecordSupport("Host mod links","Could not read "+linkAdvert.PublishedCopyAddress+": "+ex.Message,true);}
-                        while(fetch!=null&&!fetch.IsCompleted&&generation==setupGeneration)yield return null;
-                        if(generation!=setupGeneration)yield break;
-                        if(fetch!=null&&fetch.Status==TaskStatus.RanToCompletion)hostLinks=fetch.Result;
-                        if(hostLinks==null)owner.RecordSupport("Host mod links","The server's published link list at "+linkAdvert.PublishedCopyAddress+" is unavailable or does not match the server.",true);
-                    }
                     var downloads=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,false,contentSources,hostLinks);
                     if(downloads.Candidates.Count==0&&!ServerDownloadProof.Matches(remote!,availableTask.Result,new Dictionary<string,string>(StringComparer.Ordinal),out _))
                     {
                         var sameVersion=ServerDownloadResolver.Resolve(remote!,availableTask.Result,catalog,index.Records.Values,host,true,contentSources,hostLinks);
                         if(sameVersion.Candidates.Count>0)downloads=sameVersion;
                     }
+                    downloads.Candidates.AddRange(pluginNeeds.Candidates);downloads.Manual.AddRange(pluginNeeds.Manual);
                     var linkedDownloads=downloads.Candidates.Where(c=>c.HostLink).ToArray();
                     string approval=owner.HostLinksHeader(target)+"|"+header;
                     if(linkedDownloads.Length>0&&(!ReferenceEquals(hostLinkApprovalTarget,target)||hostLinkApproval!=approval))
                     {
                         hostLinkApprovalTarget=target;hostLinkApproval=approval;armedRestart=null;
                         WorkflowStatus(target,"Not in the NOMNOM index, so the server links "+(linkedDownloads.Length==1?"this download":"these downloads")+": "
-                            +string.Join(", ",linkedDownloads.Select(c=>"github.com/"+Diagnostics.Clean(c.Record.Owner+"/"+c.Record.Repository)+" ("+Diagnostics.Clean(c.ArtifactName)+")"))
+                            +string.Join(", ",linkedDownloads.Select(c=>"github.com/"+Diagnostics.Clean(c.Record.Owner+"/"+c.Record.Repository)+" ("+Diagnostics.Clean(c.ArtifactName)+(c.PluginLink?", code plugin":"")+")"))
                             +". DOORMAN installs them only if they match the server's exact files. Press Setup mods again to download them.");
                         yield break;
                     }
@@ -183,7 +200,7 @@ namespace KellysJOINCHECK
                             if(generation!=setupGeneration)yield break;
                             if(target.HostVersion!=wire||owner.GameplayHeader(target)!=header)errors.Add("The server changed during download. Press Setup mods again.");
                             else if(recheck.IsCanceled||recheck.IsFaulted)errors.Add("Installed mods could not be checked again.");
-                            else if(!ServerDownloadProof.Matches(remote!,recheck.Result,downloaded.ToDictionary(d=>d.Candidate.ContentId,d=>d.Hash,StringComparer.Ordinal),out var proofError))
+                            else if(!ServerDownloadProof.Matches(remote!,recheck.Result,downloaded.Where(d=>!d.Candidate.PluginLink).ToDictionary(d=>d.Candidate.ContentId,d=>d.Hash,StringComparer.Ordinal),out var proofError))
                             {
                                 // Versions can match while a player has altered
                                 // bytes. Try known same-version releases too,
@@ -219,7 +236,7 @@ namespace KellysJOINCHECK
                                     if(generation!=setupGeneration)yield break;
                                     if(target.HostVersion!=wire||owner.GameplayHeader(target)!=header)errors.Add("The server changed during download. Press Setup mods again.");
                                     else if(finalCheck.IsCanceled||finalCheck.IsFaulted)errors.Add("Installed mods could not be checked again.");
-                                    else if(!ServerDownloadProof.Matches(remote!,finalCheck.Result,downloaded.ToDictionary(d=>d.Candidate.ContentId,d=>d.Hash,StringComparer.Ordinal),out var finalError))errors.Add(finalError);
+                                    else if(!ServerDownloadProof.Matches(remote!,finalCheck.Result,downloaded.Where(d=>!d.Candidate.PluginLink).ToDictionary(d=>d.Candidate.ContentId,d=>d.Hash,StringComparer.Ordinal),out var finalError))errors.Add(finalError);
                                 }
                             }
                         }
@@ -424,6 +441,14 @@ namespace KellysJOINCHECK
         }
         // Unity can inspect content bundles only on the main thread. No assets
         // or plugin code are loaded; the inspected bundle is unloaded immediately.
+        private static Dictionary<string,string> HashPlugins(Dictionary<string,string> paths)
+        {
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var pair in paths)
+                try{if(File.Exists(pair.Value))result[pair.Key]=ModUpdateFiles.Hash(pair.Value);}
+                catch(IOException){}catch(UnauthorizedAccessException){}
+            return result;
+        }
         private static void InspectGameplayPackage(ServerDownloadPayload payload,IEnumerable<ModEntry> inventory,bool exact)
         {
             if(payload.PackageFiles.Length==0)return;

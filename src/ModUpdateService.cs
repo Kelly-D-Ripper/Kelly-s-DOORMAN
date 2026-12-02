@@ -366,7 +366,8 @@ namespace KellysJOINCHECK
             var asset=matches[0];string url=string.IsNullOrEmpty(asset.DownloadUrl)?asset.DownloadURL:asset.DownloadUrl;
             if(!GitHubRepository.DownloadUrl(url,repository)||string.IsNullOrWhiteSpace(asset.FileName)||Path.GetFileName(asset.FileName)!=asset.FileName
                 ||!Uri.UnescapeDataString(new Uri(url).Segments.Last()).Equals(asset.FileName,StringComparison.Ordinal)
-                ||!(asset.FileName.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase))
+                ||!(asset.FileName.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||asset.FileName.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase)
+                    ||candidate.HostLink&&!candidate.Standalone&&asset.FileName.EndsWith(".7z",StringComparison.OrdinalIgnoreCase))
                 ||(candidate.HostLink?!HostHashValid(candidate.ExpectedHash):asset.Hash==null||!asset.Hash.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)||!ModUpdateFiles.HashValid(asset.Hash.Substring(7))))
                 throw new InvalidDataException("This package needs a manual installation. Visit GitHub.");
             await requestGate.WaitAsync(token).ConfigureAwait(false);string? download=null,extracted=null;bool keep=false;string packageDllName="";StagedPackageFile[] package=Array.Empty<StagedPackageFile>();
@@ -393,7 +394,21 @@ namespace KellysJOINCHECK
                 if(candidate.HostLink)asset.Hash="sha256:"+ModUpdateFiles.Hash(download);
                 if(!ModUpdateFiles.Hash(download).Equals(asset.Hash.Substring(7),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("The download checksum does not match NOMNOM. Visit GitHub.");
                 string path=download;StagedModSidecar[] sidecars=Array.Empty<StagedModSidecar>();
-                if(asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
+                if(asset.FileName.EndsWith(".7z",StringComparison.OrdinalIgnoreCase))
+                {
+                    // Host-linked 7z releases: exactly one DLL, CRC-checked, then
+                    // bound to the server's hash below. Passwords are only those
+                    // the host published for this one file.
+                    var archive=new SevenZipArchive(download,candidate.Password,downloads);
+                    var dlls=archive.Entries.Where(e=>e.HasStream&&e.Name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                    if(dlls.Length!=1)throw new InvalidDataException("The 7z release must contain exactly one DLL. Install it manually.");
+                    if(dlls[0].Size<=0||dlls[0].Size>ModUpdateFiles.MaximumBytes)throw new InvalidDataException("The DLL in this release is too large.");
+                    EnsureServerDownloadSpace(downloads,pluginRoot,dlls[0].Size);
+                    extracted=ModUpdateFiles.Within(downloads,Guid.NewGuid().ToString("N")+".bin");
+                    using(var output=new FileStream(extracted,FileMode.CreateNew,FileAccess.Write,FileShare.None)){archive.Extract(dlls[0],output);output.Flush(true);}
+                    path=extracted;
+                }
+                else if(asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
                 {
                     extracted=ModUpdateFiles.Within(downloads,Guid.NewGuid().ToString("N")+".bin");
                     if(ContainsBundle(download))
@@ -418,7 +433,7 @@ namespace KellysJOINCHECK
                 token.ThrowIfCancellationRequested();
                 string pluginHash=ModUpdateFiles.Hash(path);
                 // Package ZIPs are proven file by file by the full-server check.
-                if(candidate.HostLink&&!asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)&&!HostHashMatches(candidate.ExpectedHash,pluginHash))
+                if(candidate.HostLink&&(candidate.PluginLink||!asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))&&!HostHashMatches(candidate.ExpectedHash,pluginHash))
                     throw new InvalidDataException("The host-linked file differs from the server's file. Ask the host for the exact file.");
                 var payload=new ServerDownloadPayload {Candidate=candidate,PayloadPath=path,ArchivePath=extracted==null?"":download,Hash=pluginHash,PluginHash=pluginHash,SourceHash=asset.Hash.Substring(7),Plugin=plugin,Sidecars=sidecars,PackageFiles=package,PackageDllName=packageDllName};
                 keep=true;return payload;

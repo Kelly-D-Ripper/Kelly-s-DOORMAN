@@ -59,8 +59,8 @@ internal static class ServerDownloadResolverChecks
         var a=plan.Candidates.SingleOrDefault(c=>c.ContentId=="a10e");
         check(a!=null&&a.HostLink&&a.ExpectedHash=="03cb3f5f"&&a.Record.Owner=="kingwixly"&&a.Record.Repository=="dani-A10E"&&!a.Standalone&&a.Target.Length==0
             &&a.MatchingArtifacts().Single().DownloadUrl=="https://github.com/kingwixly/dani-A10E/releases/download/1.0.0/ThunderboltE.dll","a pinned host link becomes a candidate bound to the server's file hash");
-        check(plan.Manual.Any(m=>m.StartsWith("other 2.0: no verified download identity"))&&plan.Manual.Any(m=>m.Contains("https://github.com/O/Paged/releases/tag/v1"))&&plan.Manual.Any(m=>m.Contains("Locked.7z")),
-            "unlinked content stays manual; repository, page and archive links are shown to the player");
+        check(plan.Manual.Any(m=>m.StartsWith("other 2.0: no verified download identity"))&&plan.Manual.Any(m=>m.Contains("https://github.com/O/Paged/releases/tag/v1"))&&plan.Candidates.Any(c=>c.ContentId=="locked"&&c.Password=="pw"&&c.ArtifactName=="Locked.7z"&&c.HostLink),
+            "unlinked content stays manual, page links are shown, and a password-protected 7z link carries its password");
         var registry=new[]{Record("dani.ThunderboltE","1.0.0","ThunderboltE.dll",a10e)};
         var preferred=ServerDownloadResolver.Resolve(remote,Local(),Array.Empty<ModEntry>(),registry,null,false,prefixes,links);
         check(preferred.Candidates.Single(c=>c.ContentId=="a10e").HostLink==false,"NOMNOM's checksummed release wins over a host link");
@@ -73,8 +73,8 @@ internal static class ServerDownloadResolverChecks
         var wrapped=new ModEntry{Id="a10e",Content=true,Path="resource:A10E:a10e",WrapperPlugin="dani.ThunderboltE",WrapperPath=@"C:\mods\ThunderboltE.dll"};
         var owner=new ModEntry{Id="dani.ThunderboltE",Path=@"C:\mods\ThunderboltE.dll"};
         var update=ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{wrapped,owner},Array.Empty<NommRecord>(),null,false,prefixes,links);
-        check(update.Candidates.Single().OwnerPlugin==owner.Id&&update.Candidates.Single().Target==owner.Path,"a host-linked DLL updates its installed wrapper plugin");
-        check(ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{wrapped},Array.Empty<NommRecord>(),null,false,prefixes,links).Candidates.Count==0,
+        check(update.Candidates.Single(c=>c.ContentId=="a10e").OwnerPlugin==owner.Id&&update.Candidates.Single(c=>c.ContentId=="a10e").Target==owner.Path,"a host-linked DLL updates its installed wrapper plugin");
+        check(ServerDownloadResolver.Resolve(remote,Local(new GameplayFileRecord{Kind="content",Id="a10e",Version="0.9",Hash=Hash('9')}),new[]{wrapped},Array.Empty<NommRecord>(),null,false,prefixes,links).Candidates.All(c=>c.ContentId!="a10e"),
             "an unverifiable installed owner is never overwritten from a host link");
         check(ModUpdateService.HostHashMatches("03cb3f5f",a10e)&&!ModUpdateService.HostHashMatches("03cb3f5f","13cb3f5f"+new string('3',56))&&ModUpdateService.HostHashMatches(a10e,a10e.ToUpperInvariant())
             &&!ModUpdateService.HostHashMatches(a10e,"03cb3f5f"+new string('4',56))&&!ModUpdateService.HostHashMatches("","x")&&!ModUpdateService.HostHashValid("03CB3F5F"),

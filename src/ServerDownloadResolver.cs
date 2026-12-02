@@ -20,6 +20,10 @@ namespace KellysJOINCHECK
         // 8-hex prefix; the player must approve these downloads first.
         internal bool HostLink;
         internal string ExpectedHash="";
+        // A code plugin the server runs (not fingerprinted content), linked by
+        // the host with the SHA-256 of the DLL the server loaded.
+        internal bool PluginLink;
+        internal string Password="";
         internal string PackageVersion=>ReleaseVersion.Length>0?ReleaseVersion:Version;
         internal NommArtifact[] MatchingArtifacts()=>(Record.Artifacts??Array.Empty<NommArtifact>())
             .Where(a=>a!=null&&a.Version==PackageVersion&&(ArtifactName.Length==0||a.FileName==ArtifactName)).Take(2).ToArray();
@@ -266,9 +270,9 @@ namespace KellysJOINCHECK
             if(!linked.TryGetValue(selection.Id,out var link))return false;
             string page="https://github.com/"+link.Repository+(link.Tag.Length>0?"/releases/tag/"+Uri.EscapeDataString(link.Tag):"/releases");
             string name=link.Asset;
-            bool direct=name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);
+            bool direct=name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".7z",StringComparison.OrdinalIgnoreCase);
             bool hashKnown=GameplayFingerprintPolicy.FullHash(expectedHash)||expectedHash.Length==8&&expectedHash.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
-            if(!direct||link.Password.Length>0||!hashKnown)
+            if(!direct||!hashKnown)
             {result.Manual.Add(label+": not in the NOMNOM index. The host links "+page+(name.Length>0?" ("+Diagnostics.Clean(name)+")":"")+"; install it from there.");return true;}
             bool standalone=name.EndsWith(".nobp",StringComparison.OrdinalIgnoreCase);
             string owner="",target="";
@@ -292,8 +296,36 @@ namespace KellysJOINCHECK
                 Artifacts=new[]{new NommArtifact {FileName=name,Version=selection.Version,Hash="",
                     DownloadUrl="https://github.com/"+link.Repository+"/releases/download/"+Uri.EscapeDataString(link.Tag)+"/"+Uri.EscapeDataString(name)}}};
             result.Candidates.Add(new ServerDownloadCandidate {ContentId=selection.Id,Version=selection.Version,ArtifactName=name,Record=record,OwnerPlugin=owner,Target=target,
-                Standalone=standalone,HostLink=true,ExpectedHash=expectedHash.ToLowerInvariant()});
+                Standalone=standalone,HostLink=true,ExpectedHash=expectedHash.ToLowerInvariant(),Password=link.Password});
             return true;
+        }
+        // Code plugins the server runs and its links name with their DLL hash.
+        // installed: plugin GUID -> SHA-256 of the installed DLL ("" if unknown)
+        // and its path; queued: plugin GUID -> hashes already staged for restart.
+        internal static ServerDownloadPlan HostPlugins(HostModLinkSet? links,GameplayFingerprintSnapshot? remote,IReadOnlyDictionary<string,string> installedHashes,
+            IReadOnlyDictionary<string,string> installedPaths,ILookup<string,string> queued)
+        {
+            var plan=new ServerDownloadPlan();
+            var content=new HashSet<string>(StringComparer.Ordinal);
+            if(remote!=null&&GameplayFingerprintPolicy.Normalize(remote,out var wanted,out _))
+                foreach(var item in GameplayFingerprintPolicy.SelectedContent(wanted))content.Add(item.Id);
+            foreach(var link in links?.Links??Array.Empty<HostModLink>())
+            {
+                if(!HostModLinks.Hex(link.Sha256)||content.Contains(link.Id)||!ModUpdateFiles.PluginIdentifierValid(link.Id)||ModUpdateFiles.ProtectedPlugin(link.Id))continue;
+                if(installedHashes.TryGetValue(link.Id,out var have)&&have.Equals(link.Sha256,StringComparison.OrdinalIgnoreCase))continue;
+                if(queued[link.Id].Any(h=>h.Equals(link.Sha256,StringComparison.OrdinalIgnoreCase)))continue;
+                string label=Diagnostics.Clean(link.Id);
+                string page="https://github.com/"+link.Repository+(link.Tag.Length>0?"/releases/tag/"+Uri.EscapeDataString(link.Tag):"/releases");
+                string name=link.Asset;
+                if(!(name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".7z",StringComparison.OrdinalIgnoreCase)))
+                {plan.Manual.Add(label+": the server runs this plugin. Install it from "+page+".");continue;}
+                string version=ModReleaseVersion.Compare(link.Tag,link.Tag)==0?link.Tag:"0";
+                var record=new NommRecord {Id="host-link:"+link.Id,Name=link.Id,Owner=link.Repository.Split('/')[0],Repository=link.Repository.Split('/')[1],
+                    Artifacts=new[]{new NommArtifact {FileName=name,Version=version,Hash="",DownloadUrl="https://github.com/"+link.Repository+"/releases/download/"+Uri.EscapeDataString(link.Tag)+"/"+Uri.EscapeDataString(name)}}};
+                plan.Candidates.Add(new ServerDownloadCandidate {ContentId=link.Id,Version=version,ArtifactName=name,Record=record,OwnerPlugin=link.Id,
+                    Target=installedPaths.TryGetValue(link.Id,out var path)?path:"",HostLink=true,PluginLink=true,ExpectedHash=link.Sha256.ToLowerInvariant(),Password=link.Password});
+            }
+            return plan;
         }
         // A unique, usable NOMNOM artifact whose SHA-256 equals the server
         // file's hash, or starts with its advertised prefix.
