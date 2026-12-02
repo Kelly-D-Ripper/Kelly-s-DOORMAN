@@ -4,6 +4,7 @@
     "List mods your server runs that have no DOORMAN JSON or NOMNOM entry, so joining players' DOORMAN knows where to download them.",
     "id: the server's gameplay content ID (as shown in a player's DOORMAN Copy report) or the mod's BepInEx plugin GUID.",
     "github: a https://github.com repository, release page or release download link. A download link pins the exact file.",
+    "password (optional): only for a .7z or .zip release download, and only if its author lets you share it. Players' DOORMAN uses it to unpack that one file; anyone can read it.",
     "Links are hints from you, the host. Players' DOORMAN still checks every download against this server's exact file fingerprints.",
     "Server rules have little spare space, so about three links fit directly. For more, put this same file, named DOORMAN-host-mod-links.json, in the top folder of a public GitHub repository's default branch and set publishedCopy to that repository's https://github.com link. The server then sends only a short pointer, and players' DOORMAN rejects the copy if its links differ from this file.",
     "JSON has no comments; unknown fields such as _help are ignored."

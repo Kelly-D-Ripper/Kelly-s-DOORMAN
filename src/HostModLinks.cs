@@ -23,6 +23,9 @@ namespace KellysJOINCHECK
     {
         [DataMember(Name="id")] public string Id="";
         [DataMember(Name="github")] public string GitHub="";
+        // Optional archive password, published with the link. Only for a
+        // pinned .7z/.zip release download whose author allows sharing it.
+        [DataMember(Name="password")] public string Password="";
     }
     [DataContract]
     internal sealed class HostModLinkFile
@@ -38,7 +41,8 @@ namespace KellysJOINCHECK
     {
         // Id is the server's gameplay content ID or BepInEx plugin GUID.
         // Repository/Tag/Asset carry exactly the client's GitHubInstallLink fields.
-        internal string Id="",Repository="",Tag="",Asset="";
+        // Password opens that one archive asset; it is public, not a secret.
+        internal string Id="",Repository="",Tag="",Asset="",Password="";
     }
 
     internal sealed class HostModLinkSet
@@ -53,7 +57,7 @@ namespace KellysJOINCHECK
         {
             Links=links.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();
             var text=new StringBuilder(HostModLinks.PayloadHeader).Append('\n');
-            foreach(var link in Links)text.Append(link.Id).Append('\t').Append(link.Repository).Append('\t').Append(link.Tag).Append('\t').Append(link.Asset).Append('\n');
+            foreach(var link in Links)text.Append(link.Id).Append('\t').Append(link.Repository).Append('\t').Append(link.Tag).Append('\t').Append(link.Asset).Append('\t').Append(link.Password).Append('\n');
             Payload=text.ToString();
             if(Encoding.UTF8.GetByteCount(Payload)>HostModLinks.MaxPayloadBytes)throw new InvalidDataException("The host mod link list is too large.");
             Digest=HostModLinks.Sha256(Encoding.UTF8.GetBytes(Payload));
@@ -124,6 +128,9 @@ namespace KellysJOINCHECK
                 HostModLink value;
                 try{value=ParseGitHub(entry.GitHub??"");value.Id=id;}
                 catch(InvalidDataException ex){notes.Add(at+": "+ex.Message+" It was skipped.");continue;}
+                value.Password=entry.Password??"";
+                if(value.Password.Length>0&&!ArchiveAsset(value.Asset)){notes.Add(at+" has a password but its link is not a .7z or .zip release download; it was skipped.");continue;}
+                if(!ValidPassword(value.Password)){notes.Add(at+" has a password longer than "+MaxPassword.ToString(CultureInfo.InvariantCulture)+" characters or with control characters; it was skipped.");continue;}
                 if(!ValidLink(value)){notes.Add(at+" cannot be advertised safely and was skipped.");continue;}
                 if(value.Tag.Length==0)notes.Add(at+" names no release; clients must search the repository's releases for the server's exact file.");
                 accepted.Add(value);
@@ -157,8 +164,8 @@ namespace KellysJOINCHECK
             for(int i=1;i<lines.Length;i++)
             {
                 var fields=lines[i].Split('\t');
-                if(fields.Length!=4)return null;
-                var link=new HostModLink {Id=fields[0],Repository=fields[1],Tag=fields[2],Asset=fields[3]};
+                if(fields.Length!=5)return null;
+                var link=new HostModLink {Id=fields[0],Repository=fields[1],Tag=fields[2],Asset=fields[3],Password=fields[4]};
                 if(!ValidId(link.Id)||!ValidLink(link))return null;
                 if(i>1&&string.CompareOrdinal(links[i-2].Id,link.Id)>=0)return null;
                 links[i-1]=link;
@@ -229,8 +236,12 @@ namespace KellysJOINCHECK
             if(!ValidRepository(link.Repository))return false;
             if(link.Tag.Length>128||link.Tag.Any(c=>!(char.IsLetterOrDigit(c)||"._+-".IndexOf(c)>=0)))return false;
             if(link.Asset.Length>160||link.Asset.Any(c=>char.IsControl(c)||c=='/'||c=='\\'||c==':')||link.Asset!=link.Asset.Trim())return false;
+            if(!ValidPassword(link.Password)||link.Password.Length>0&&!ArchiveAsset(link.Asset))return false;
             return link.Asset.Length==0||link.Tag.Length>0;
         }
+        internal const int MaxPassword=128;
+        private static bool ValidPassword(string? password)=>password!=null&&password.Length<=MaxPassword&&!password.Any(char.IsControl);
+        private static bool ArchiveAsset(string asset)=>asset.EndsWith(".7z",StringComparison.OrdinalIgnoreCase)||asset.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);
         internal static bool Hex(string? text)=>text!=null&&text.Length==64&&text.All(HexDigit);
         internal static bool ShortHex(string? text)=>text!=null&&text.Length==ShortDigestLength&&text.All(HexDigit);
         private static bool HexDigit(char c)=>c>='0'&&c<='9'||c>='a'&&c<='f';

@@ -53,7 +53,7 @@ internal static class HostModLinkChecks
         }
         foreach (var repository in new[] { "Owner/Repo", "a/b", "-a/b", "a/.", "a/..", "a/b/c", new string('a', 40) + "/b", "a/" + new string('b', 101), "a_b/c", "", null })
             check(HostModLinks.ValidRepository(repository) == GitHubRepository.Valid(repository), "host and client repository rules agree: " + repository);
-        check(set.Payload == "dml1\naryx_cargoplane1\tAryx3D/Aryx-MC260-Chimera\t1.2.4\tAryx_MC260_Chimera_1.2.4.dll\nkyleisred.nuclearoption.solarsu30\tOwner/SolarSu30\tv1.0.1\t\n",
+        check(set.Payload == "dml1\naryx_cargoplane1\tAryx3D/Aryx-MC260-Chimera\t1.2.4\tAryx_MC260_Chimera_1.2.4.dll\t\nkyleisred.nuclearoption.solarsu30\tOwner/SolarSu30\tv1.0.1\t\t\n",
             "canonical payload is sorted, tab-separated and versioned");
 
         // Digest depends only on the links: order, formatting, BOM and the
@@ -142,13 +142,39 @@ internal static class HostModLinkChecks
 
         // Strict canonical payload reader.
         check(HostModLinks.FromPayload(set.Payload)?.Digest == set.Digest, "canonical payload re-reads exactly");
-        check(HostModLinks.FromPayload("dml1\nb\tO/R\t1.0\t\na\tO/R\t1.0\t\n") == null, "unsorted payload is rejected");
-        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\na\tO/R\t1.0\t\n") == null, "duplicate payload IDs are rejected");
-        check(HostModLinks.FromPayload("dml1\na\tO/R\t\tasset.dll\n") == null, "an asset without a tag is rejected");
-        check(HostModLinks.FromPayload("dml2\na\tO/R\t1.0\t\n") == null && HostModLinks.FromPayload("dml1\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t") == null,
+        check(HostModLinks.FromPayload("dml1\nb\tO/R\t1.0\t\t\na\tO/R\t1.0\t\t\n") == null, "unsorted payload is rejected");
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t\na\tO/R\t1.0\t\t\n") == null, "duplicate payload IDs are rejected");
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t\tasset.dll\t\n") == null, "an asset without a tag is rejected");
+        check(HostModLinks.FromPayload("dml2\na\tO/R\t1.0\t\t\n") == null && HostModLinks.FromPayload("dml1\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t") == null
+            && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\n") == null,
             "unknown versions, empty lists and unterminated payloads are rejected");
-        check(HostModLinks.FromPayload("dml1\na\tnot-a-repo\t1.0\t\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1 0\t\n") == null,
+        check(HostModLinks.FromPayload("dml1\na\tnot-a-repo\t1.0\t\t\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1 0\t\t\n") == null,
             "invalid repositories and tags are rejected");
+
+        // Archive passwords: bound to one pinned .7z/.zip download, carried in
+        // the canonical payload (so covered by the digest) and round-tripped.
+        const string F15 = "https://github.com/Cola-Kerman/F-15EX-SMTD/releases/download/1.0.25/F15EX.MTD_v1.0.25.7z";
+        string ModPw(string id, string github, string password) => "{\"id\":\"" + id + "\",\"github\":\"" + github + "\",\"password\":\"" + password + "\"}";
+        notes.Clear();
+        var locked = HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "pass word!") + "," + Mod("aryx_cargoplane1", Chimera))), notes)!;
+        var f15 = locked.Links.Single(l => l.Id == "local.f15ex.mtd");
+        check(notes.Count == 0 && f15.Asset == "F15EX.MTD_v1.0.25.7z" && f15.Password == "pass word!" && locked.Links.Single(l => l.Id == "aryx_cargoplane1").Password == "",
+            "a release archive link carries its password; other links have none");
+        check(locked.Payload.Contains("\tF15EX.MTD_v1.0.25.7z\tpass word!\n") && locked.Digest != HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "other") + "," + Mod("aryx_cargoplane1", Chimera))), new List<string>())!.Digest,
+            "the password is part of the canonical payload and its digest");
+        var lockedRead = HostModLinkProtocol.Decode(Reader(HostModLinkProtocol.EncodeInline(locked)));
+        check(lockedRead?.Inline?.Links.Single(l => l.Id == "local.f15ex.mtd").Password == "pass word!", "the password survives the inline frame");
+        check(HostModLinks.FromPublishedCopy(B(Json(ModPw("local.f15ex.mtd", F15, "pass word!") + "," + Mod("aryx_cargoplane1", Chimera))), locked.Digest.Substring(0, 24))?.Links.Single(l => l.Id == "local.f15ex.mtd").Password == "pass word!"
+            && HostModLinks.FromPublishedCopy(B(Json(ModPw("local.f15ex.mtd", F15, "changed") + "," + Mod("aryx_cargoplane1", Chimera))), locked.Digest.Substring(0, 24)) == null,
+            "a published copy with a different password is rejected");
+        notes.Clear();
+        var refused = HostModLinks.Parse(B(Json(string.Join(",",
+            ModPw("dll", Chimera, "x"), ModPw("page", Su30, "x"), ModPw("repo", "https://github.com/Owner/Repo", "x"),
+            ModPw("long", F15, new string('p', 129)), ModPw("ctrl", F15, "a\\tb"), ModPw("ok", F15, new string('p', 128))))), notes)!;
+        check(refused.Links.Select(l => l.Id).SequenceEqual(new[] { "ok" }) && notes.Count(n => n.Contains("skipped")) == 5,
+            "passwords need a pinned .7z/.zip download, at most 128 characters and no control characters");
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.dll\tpw\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.7z\tpw\n") != null,
+            "the strict payload reader applies the same password rules");
 
         // Pointer frame and published copy verification.
         var pointed = HostModLinks.Parse(B(Json(Mod("aryx_cargoplane1", Chimera) + "," + Mod("kyleisred.nuclearoption.solarsu30", Su30), ",\"publishedCopy\":\"" + Repo + "\"")), new List<string>())!;
