@@ -17,6 +17,8 @@ internal static class HostModLinkChecks
     private const string Chimera = "https://github.com/Aryx3D/Aryx-MC260-Chimera/releases/download/1.2.4/Aryx_MC260_Chimera_1.2.4.dll";
     private const string Su30 = "https://github.com/Owner/SolarSu30/releases/tag/v1.0.1";
     private const string Repo = "https://github.com/Owner/Server-Links";
+    private const string F15 = "https://github.com/Cola-Kerman/F-15EX-SMTD/releases/download/1.0.25/F15EX.MTD_v1.0.25.7z";
+    private static string ModPw(string id, string github, string password) => "{\"id\":\"" + id + "\",\"github\":\"" + github + "\",\"password\":\"" + password + "\"}";
 
     private static string SourceRoot([CallerFilePath] string file = "") => Path.GetDirectoryName(Path.GetDirectoryName(file))!;
     internal static void Run(Action<bool, string> check)
@@ -53,7 +55,7 @@ internal static class HostModLinkChecks
         }
         foreach (var repository in new[] { "Owner/Repo", "a/b", "-a/b", "a/.", "a/..", "a/b/c", new string('a', 40) + "/b", "a/" + new string('b', 101), "a_b/c", "", null })
             check(HostModLinks.ValidRepository(repository) == GitHubRepository.Valid(repository), "host and client repository rules agree: " + repository);
-        check(set.Payload == "dml1\naryx_cargoplane1\tAryx3D/Aryx-MC260-Chimera\t1.2.4\tAryx_MC260_Chimera_1.2.4.dll\t\nkyleisred.nuclearoption.solarsu30\tOwner/SolarSu30\tv1.0.1\t\t\n",
+        check(set.Payload == "dml1\naryx_cargoplane1\tAryx3D/Aryx-MC260-Chimera\t1.2.4\tAryx_MC260_Chimera_1.2.4.dll\t\t\nkyleisred.nuclearoption.solarsu30\tOwner/SolarSu30\tv1.0.1\t\t\t\n",
             "canonical payload is sorted, tab-separated and versioned");
 
         // Digest depends only on the links: order, formatting, BOM and the
@@ -142,25 +144,23 @@ internal static class HostModLinkChecks
 
         // Strict canonical payload reader.
         check(HostModLinks.FromPayload(set.Payload)?.Digest == set.Digest, "canonical payload re-reads exactly");
-        check(HostModLinks.FromPayload("dml1\nb\tO/R\t1.0\t\t\na\tO/R\t1.0\t\t\n") == null, "unsorted payload is rejected");
-        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t\na\tO/R\t1.0\t\t\n") == null, "duplicate payload IDs are rejected");
-        check(HostModLinks.FromPayload("dml1\na\tO/R\t\tasset.dll\t\n") == null, "an asset without a tag is rejected");
-        check(HostModLinks.FromPayload("dml2\na\tO/R\t1.0\t\t\n") == null && HostModLinks.FromPayload("dml1\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t") == null
-            && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\n") == null,
+        check(HostModLinks.FromPayload("dml1\nb\tO/R\t1.0\t\t\t\na\tO/R\t1.0\t\t\t\n") == null, "unsorted payload is rejected");
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t\t\na\tO/R\t1.0\t\t\t\n") == null, "duplicate payload IDs are rejected");
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t\tasset.dll\t\t\n") == null, "an asset without a tag is rejected");
+        check(HostModLinks.FromPayload("dml2\na\tO/R\t1.0\t\t\t\n") == null && HostModLinks.FromPayload("dml1\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t\t") == null
+            && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\t\t\n") == null,
             "unknown versions, empty lists and unterminated payloads are rejected");
-        check(HostModLinks.FromPayload("dml1\na\tnot-a-repo\t1.0\t\t\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1 0\t\t\n") == null,
+        check(HostModLinks.FromPayload("dml1\na\tnot-a-repo\t1.0\t\t\t\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1 0\t\t\t\n") == null,
             "invalid repositories and tags are rejected");
 
         // Archive passwords: bound to one pinned .7z/.zip download, carried in
         // the canonical payload (so covered by the digest) and round-tripped.
-        const string F15 = "https://github.com/Cola-Kerman/F-15EX-SMTD/releases/download/1.0.25/F15EX.MTD_v1.0.25.7z";
-        string ModPw(string id, string github, string password) => "{\"id\":\"" + id + "\",\"github\":\"" + github + "\",\"password\":\"" + password + "\"}";
         notes.Clear();
         var locked = HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "pass word!") + "," + Mod("aryx_cargoplane1", Chimera))), notes)!;
         var f15 = locked.Links.Single(l => l.Id == "local.f15ex.mtd");
         check(notes.Count == 0 && f15.Asset == "F15EX.MTD_v1.0.25.7z" && f15.Password == "pass word!" && locked.Links.Single(l => l.Id == "aryx_cargoplane1").Password == "",
             "a release archive link carries its password; other links have none");
-        check(locked.Payload.Contains("\tF15EX.MTD_v1.0.25.7z\tpass word!\n") && locked.Digest != HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "other") + "," + Mod("aryx_cargoplane1", Chimera))), new List<string>())!.Digest,
+        check(locked.Payload.Contains("\tF15EX.MTD_v1.0.25.7z\tpass word!\t\n") && locked.Digest != HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "other") + "," + Mod("aryx_cargoplane1", Chimera))), new List<string>())!.Digest,
             "the password is part of the canonical payload and its digest");
         var lockedRead = HostModLinkProtocol.Decode(Reader(HostModLinkProtocol.EncodeInline(locked)));
         check(lockedRead?.Inline?.Links.Single(l => l.Id == "local.f15ex.mtd").Password == "pass word!", "the password survives the inline frame");
@@ -173,7 +173,8 @@ internal static class HostModLinkChecks
             ModPw("long", F15, new string('p', 129)), ModPw("ctrl", F15, "a\\tb"), ModPw("ok", F15, new string('p', 128))))), notes)!;
         check(refused.Links.Select(l => l.Id).SequenceEqual(new[] { "ok" }) && notes.Count(n => n.Contains("skipped")) == 5,
             "passwords need a pinned .7z/.zip download, at most 128 characters and no control characters");
-        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.dll\tpw\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.7z\tpw\n") != null,
+        check(HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.dll\tpw\t\n") == null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.7z\tpw\t\n") != null
+            && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.dll\t\t" + new string('a', 64) + "\n") != null && HostModLinks.FromPayload("dml1\na\tO/R\t1.0\ta.dll\t\t" + new string('A', 64) + "\n") == null,
             "the strict payload reader applies the same password rules");
 
         // Pointer frame and published copy verification.
@@ -198,63 +199,60 @@ internal static class HostModLinkChecks
             && HostModLinks.FromPublishedCopy(B(uploaded), set.Digest.Substring(0, 12)) == null,
             "unreadable copies and malformed or too-short digests are rejected");
 
-        // Rule-budget priority: fingerprints, then the pointer, then legacy
-        // details, then the inline list.
+        // Rule-budget priority: fingerprints, then content sources, then links
+        // (inline, else pointer), then legacy details.
         var inlineAd = new Advertisement(inline, HostModLinkProtocol.Header);
         var pointerAd = new Advertisement(pointer, HostModLinkProtocol.Header);
         var fingerprints = new Advertisement(new Dictionary<string, string> { ["gfp"] = "3:1:" + new string('a', 64), ["gfp00"] = new string('f', 96) }, GameplayFingerprintProtocol.Header);
         var legacy = new Advertisement(new Dictionary<string, string> { ["kjc"] = "1:3", ["kjc00"] = new string('k', 96), ["kjc01"] = new string('k', 96), ["kjc02"] = new string('k', 92) });
         var compactFp = new Advertisement(new Dictionary<string, string> { ["gfp"] = "3:1:" + new string('c', 64), ["gfp00"] = new string('c', 30) }, GameplayFingerprintProtocol.Header);
+        var sourcesAd = new Advertisement(ContentSourceProtocol.Encode(Inventory(13))!, ContentSourceProtocol.Header);
         GameplayPublicationBudget Pick(Dictionary<string, string> g, Advertisement? details, int reserved, Advertisement? compactFrame = null) =>
             GameplayPublicationBudget.Select(g, details, fingerprints, null, 0, 0, compactFrame, reserved);
         Dictionary<string, string> Game(int bytes) => new Dictionary<string, string> { ["mi"] = new string('m', bytes - 2) };
-        // Game rules sized so that fingerprints + legacy leave exactly `spare` bytes (header floor 3).
-        int baseline = Pick(Game(2), legacy, 3).Bytes - 2;
+        // Game rules sized so that fingerprints + legacy leave exactly `spare` bytes before any link keys.
+        int baseline = Pick(Game(2), legacy, 0).Bytes - 2;
         Dictionary<string, string> Spare(int spare) => Game(GameplayPublicationBudget.Limit - baseline - spare);
-        Advertisement? Choose(int spare, Advertisement? withInline, Advertisement? withPointer, out GameplayPublicationBudget chosen)
+        // Mirrors ServerPlugin.AdvertiseDedicated for first publication (no stale slots).
+        GameplayPublicationBudget Plan(Dictionary<string, string> g, Advertisement? details, Advertisement? compactFrame, Advertisement? withSources, Advertisement? withInline, Advertisement? withPointer,
+            out Advertisement? chosenSources, out Advertisement? chosenLinks, Advertisement? full = null)
         {
-            var g = Spare(spare);
-            chosen = Pick(g, legacy, 3, compactFp);
-            return Resolve(ref chosen, g, compactFp, withInline, withPointer);
+            var input = new LinkBudgetInput().Set(g, details, full ?? fingerprints, null, compactFrame);
+            return HostModLinkBudget.Plan(input, withSources != null ? 3 : 0, 0, withSources, withInline != null || withPointer != null ? 3 : 0, 0, withInline, withPointer,
+                out chosenSources, out chosenLinks, out _, out _);
         }
-        // Mirrors ServerPlugin.AdvertiseDedicated.
-        Advertisement? Resolve(ref GameplayPublicationBudget chosen, Dictionary<string, string> g, Advertisement? compactFrame, Advertisement? withInline, Advertisement? withPointer)
-        {
-            var selected = HostModLinkBudget.Choose(chosen, 3, 0, withInline, withPointer, compactFrame, out int displace);
-            if (displace > 0)
-            {
-                var after = Pick(g, null, displace, compactFrame);
-                if (HostModLinkBudget.Accepts(chosen, after, fingerprints, compactFrame)) chosen = after; else selected = null;
-            }
-            return selected;
-        }
-        check(Choose(inlineAd.Bytes - 3, inlineAd, pointerAd, out var b1) == inlineAd && b1.Legacy == legacy, "inline links are preferred when they fit the spare bytes");
-        check(Choose(pointerAd.Bytes - 3, inlineAd, pointerAd, out var b2) == pointerAd && b2.Legacy == legacy, "the pointer uses spare bytes when the inline list does not fit");
-        check(Choose(35, inlineAd, pointerAd, out var b3) == pointerAd && b3.Legacy == null && b3.Fingerprints == fingerprints && b3.Bytes <= GameplayPublicationBudget.Limit,
-            "with today's 35 spare bytes the pointer displaces legacy details, never fingerprints");
-        check(Choose(35, inlineAd, null, out var b4) == null && b4.Legacy == legacy, "the inline list never displaces legacy details");
-        // Legacy details kept with only a compact frame: dropping them for the
-        // pointer may restore the full frame, never lose the compact one.
-        var squeezed = Spare(-40);
-        var withCompact = Pick(squeezed, legacy, 3, compactFp);
-        check(withCompact.Legacy == legacy && withCompact.Fingerprints == compactFp
-            && Resolve(ref withCompact, squeezed, compactFp, inlineAd, pointerAd) == pointerAd
-            && withCompact.Legacy == null && withCompact.Fingerprints == fingerprints, "the pointer replaces legacy details and verification gets no worse");
+        var p1 = Plan(Spare(inlineAd.Bytes), legacy, compactFp, null, inlineAd, pointerAd, out _, out var l1);
+        check(l1 == inlineAd && p1.Legacy == legacy && p1.Fingerprints == fingerprints && p1.Bytes <= GameplayPublicationBudget.Limit, "inline links use spare bytes first");
+        var p2 = Plan(Spare(inlineAd.Bytes - 1), legacy, null, null, inlineAd, pointerAd, out _, out var l2);
+        check(l2 == pointerAd && p2.Legacy == legacy, "without room for the inline list, the pointer uses spare bytes");
+        var p3 = Plan(Spare(35), legacy, compactFp, null, inlineAd, pointerAd, out _, out var l3);
+        check(l3 == inlineAd && p3.Legacy == null && p3.Fingerprints == fingerprints && p3.Bytes <= GameplayPublicationBudget.Limit,
+            "with today's 35 spare bytes a short inline list displaces legacy details, never fingerprints");
+        var p4 = Plan(Spare(35), legacy, compactFp, null, null, pointerAd, out _, out var l4);
+        check(l4 == pointerAd && p4.Legacy == null, "the pointer can displace legacy details too");
+        var p5 = Plan(Spare(35), legacy, compactFp, sourcesAd, inlineAd, pointerAd, out var s5, out var l5);
+        check(s5 == sourcesAd && l5 == pointerAd && p5.Legacy == null && p5.Fingerprints == fingerprints && p5.Bytes <= GameplayPublicationBudget.Limit,
+            "content sources keep priority; with 340 bytes freed the 241-byte list falls back to the pointer");
+        var p6 = Plan(Spare(sourcesAd.Bytes), legacy, compactFp, sourcesAd, inlineAd, pointerAd, out var s6, out var l6);
+        check(s6 == sourcesAd && l6 != null && p6.Legacy == null && p6.Bytes <= GameplayPublicationBudget.Limit, "content sources take spare bytes before links");
+        var p7 = Plan(Spare(sourcesAd.Bytes + inlineAd.Bytes), legacy, compactFp, sourcesAd, inlineAd, pointerAd, out var s7, out var l7);
+        check(s7 == sourcesAd && l7 == inlineAd && p7.Legacy == legacy, "nothing is displaced when both fit the spare bytes");
         // Incomplete inventory (no compact frame): legacy details are then the
-        // only gameplay information and are never traded for the pointer.
+        // only gameplay information and are never traded for mod sources.
         var incomplete = Spare(-159); // legacy details alone leave 10 spare bytes
-        var legacyOnly = Pick(incomplete, legacy, 3);
-        check(legacyOnly.Legacy == legacy && legacyOnly.Fingerprints == null
-            && Resolve(ref legacyOnly, incomplete, null, inlineAd, pointerAd) == null && legacyOnly.Legacy == legacy,
-            "without usable fingerprints, legacy details outrank the pointer");
+        var p8 = Plan(incomplete, legacy, null, sourcesAd, inlineAd, pointerAd, out var s8, out var l8);
+        check(p8.Legacy == legacy && p8.Fingerprints == null && s8 == null && l8 == null, "without usable fingerprints, legacy details outrank mod sources");
         // A legacy frame too small to make room: the full fingerprint frame
-        // is never downgraded to compact for the pointer.
+        // is never downgraded to compact for mod sources.
         var tinyLegacy = new Advertisement(new Dictionary<string, string> { ["kjc"] = "1:1", ["kjc00"] = "kk" });
-        var full = Game(GameplayPublicationBudget.Limit - (Pick(Game(2), tinyLegacy, 3, compactFp).Bytes - 2));
-        var keepFull = Pick(full, tinyLegacy, 3, compactFp);
-        check(keepFull.Legacy == tinyLegacy && keepFull.Fingerprints == fingerprints
-            && Resolve(ref keepFull, full, compactFp, null, pointerAd) == null
-            && keepFull.Fingerprints == fingerprints && keepFull.Legacy == tinyLegacy, "the pointer never downgrades full fingerprints to compact");
+        var tight = Game(GameplayPublicationBudget.Limit - (Pick(Game(2), tinyLegacy, 3, compactFp).Bytes - 2)); // full at the limit with the link header reserved
+        var p9 = Plan(tight, tinyLegacy, compactFp, null, null, pointerAd, out _, out var l9);
+        check(l9 == null && p9.Fingerprints == fingerprints && p9.Legacy == tinyLegacy, "mod sources never downgrade full fingerprints to compact");
+        // Legacy details kept only beside a compact frame: yielding them may
+        // restore the full frame, never lose the compact one.
+        var squeezed = Spare(-40);
+        var p10 = Plan(squeezed, legacy, compactFp, null, null, pointerAd, out _, out var l10);
+        check(l10 == pointerAd && p10.Legacy == null && p10.Fingerprints == fingerprints, "yielding legacy details for mod sources keeps or improves verification");
         check(HostModLinkProtocol.EmptyBytes(4) == 3 + 4 * 5, "an emptied link frame is costed as its header plus stale chunk keys");
         var game = new Dictionary<string, string> { ["mi"] = new string('m', 1000) };
         int floor = HostModLinkProtocol.EmptyBytes(4);
@@ -262,8 +260,8 @@ internal static class HostModLinkChecks
         var reserved = GameplayPublicationBudget.Select(game, null, fingerprints, null, 0, 0, null, floor);
         check(free.Fingerprints == fingerprints && reserved.Fingerprints == fingerprints && reserved.Bytes == free.Bytes + floor,
             "fingerprint budget reserves the bytes held by existing link keys");
-        var tight = GameplayPublicationBudget.Select(game, null, fingerprints, null, 0, 0, null, GameplayPublicationBudget.Limit - free.Bytes + 1);
-        check(tight.Fingerprints != fingerprints, "fingerprints are never published over the limit because of link keys");
+        var overfull = GameplayPublicationBudget.Select(game, null, fingerprints, null, 0, 0, null, GameplayPublicationBudget.Limit - free.Bytes + 1);
+        check(overfull.Fingerprints != fingerprints, "fingerprints are never published over the limit because of link keys");
 
         // Host log help: linked IDs that the server does not load.
         var snapshot = new GameplayFingerprintSnapshot { Ready = true, Complete = true,
@@ -276,6 +274,9 @@ internal static class HostModLinkChecks
             && !HostModLinkProtocol.IsKey("dml32") && !HostModLinkProtocol.IsKey("dml1") && !HostModLinkProtocol.IsKey("dmlu") && !HostModLinkProtocol.IsKey("gfp00"),
             "host-link keys are exactly dml and dml00-dml31");
 
+        ContentSources(check);
+        ModSources(check, set);
+
         // Transport sizes for the record (inline grows with entries; the pointer does not).
         foreach (int count in new[] { 1, 3, 6, 13, 128 })
         {
@@ -287,6 +288,125 @@ internal static class HostModLinkChecks
             Console.WriteLine("Host mod links: " + count + " link(s) -> inline " + (inlineFrame == null ? "too large" : new Advertisement(inlineFrame, HostModLinkProtocol.Header).Bytes + " bytes")
                 + ", pointer " + new Advertisement(HostModLinkProtocol.EncodePointer(sample)!, HostModLinkProtocol.Header).Bytes + " bytes.");
         }
+        foreach (int count in new[] { 1, 13, 40 })
+            Console.WriteLine("Content sources: " + count + " content file(s) -> " + new Advertisement(ContentSourceProtocol.Encode(Inventory(count))!, ContentSourceProtocol.Header).Bytes + " bytes.");
+        var f15Only = HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "0123456789abcdef"))), new List<string>())!;
+        var f15Hashed = new HostModLinkSet(new[] { new HostModLink { Id = "local.f15ex.mtd", Repository = "Cola-Kerman/F-15EX-SMTD", Tag = "1.0.25", Asset = "F15EX.MTD_v1.0.25.7z", Password = "0123456789abcdef", Sha256 = new string('4', 64) } }, "");
+        Console.WriteLine("Host mod links: F-15EX with password -> inline " + new Advertisement(HostModLinkProtocol.EncodeInline(f15Only), HostModLinkProtocol.Header).Bytes
+            + " bytes; with its DLL hash " + new Advertisement(HostModLinkProtocol.EncodeInline(f15Hashed), HostModLinkProtocol.Header).Bytes + " bytes.");
+    }
+
+    // A complete server inventory with `count` content files and random hashes.
+    private static GameplayFingerprintSnapshot Inventory(int count, int seed = 7)
+    {
+        var random = new Random(seed);
+        string Hash() { var bytes = new byte[32]; random.NextBytes(bytes); return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant(); }
+        return new GameplayFingerprintSnapshot { Ready = true, Complete = true, LoaderVersion = "2.1.2",
+            Records = Enumerable.Range(0, count).Select(i => new GameplayFileRecord { Kind = "content", Id = "content_" + (char)('a' + i % 26) + i, Version = "1." + i, Hash = Hash() }).ToArray() };
+    }
+
+    private static void ContentSources(Action<bool, string> check)
+    {
+        var server = Inventory(13);
+        var frame = ContentSourceProtocol.Encode(server)!;
+        var content = server.Records.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();
+        string binding = GameplayFingerprintPolicy.ContentHash(server.Records);
+        check(frame.Count == 2 && frame["dmh"] == "1:1:" + binding.Substring(0, 24) && frame["dmh00"].Length == 72, "13 content hash prefixes fit one 72-character chunk bound to the content set");
+        var compact = GameplayFingerprintPolicy.CompactContent(server);
+        var fromCompact = ContentSourceProtocol.Decode(Reader(frame), compact);
+        var fromFull = ContentSourceProtocol.Decode(Reader(frame), server);
+        check(fromCompact != null && fromCompact.Count == 13 && content.All(r => fromCompact[r.Id] == r.Hash.Substring(0, 8)),
+            "a client with the compact fingerprint frame recovers each content file's hash prefix");
+        check(fromFull != null && fromFull.OrderBy(p => p.Key, StringComparer.Ordinal).SequenceEqual(fromCompact!.OrderBy(p => p.Key, StringComparer.Ordinal)), "the full fingerprint frame yields the same prefixes");
+        var other = Inventory(13, 8);
+        check(ContentSourceProtocol.Decode(Reader(frame), GameplayFingerprintPolicy.CompactContent(other)) == null, "prefixes for a different content set are rejected");
+        var fewer = new GameplayFingerprintSnapshot { Ready = true, Complete = true, LoaderVersion = "2.1.2", Records = server.Records.Take(12).ToArray() };
+        check(ContentSourceProtocol.Decode(Reader(frame), fewer) == null, "a prefix count that differs from the content list is rejected");
+        var tampered = new Dictionary<string, string>(frame) { ["dmh00"] = frame["dmh00"].Substring(0, 70) + "=" };
+        check(ContentSourceProtocol.Decode(Reader(tampered), compact) == null, "malformed prefix chunks are rejected");
+        foreach (var header in new[] { "", "2:1:" + binding.Substring(0, 24), "1:0:" + binding.Substring(0, 24), "1:01:" + binding.Substring(0, 24), "1:17:" + binding.Substring(0, 24),
+            "1:1:" + binding.Substring(0, 23), "1:1:" + binding.Substring(0, 24).ToUpperInvariant(), "1:1" })
+            check(ContentSourceProtocol.Decode(Reader(new Dictionary<string, string>(frame) { ["dmh"] = header }), compact) == null, "malformed content source header rejected: " + header);
+        int reads = 0;
+        string Flipping(string key) { if (key == "dmh" && reads++ > 0) return "1:1:" + new string('0', 24); return frame.TryGetValue(key, out var v) ? v : ""; }
+        check(ContentSourceProtocol.Decode(Flipping, compact) == null, "a content source header that changes during the read is rejected");
+        check(ContentSourceProtocol.Encode(compact) == null && ContentSourceProtocol.Encode(new GameplayFingerprintSnapshot { Ready = true, Complete = true }) == null
+            && ContentSourceProtocol.Encode(GameplayFingerprintSnapshot.Unavailable("x")) == null, "only a complete server inventory with content publishes prefixes");
+        var many = ContentSourceProtocol.Encode(Inventory(GameplayFingerprintPolicy.MaxRecords));
+        check(many == null || many.Count - 1 <= ContentSourceProtocol.MaxChunks, "the largest inventory stays within the content source chunk limit");
+        check(ContentSourceProtocol.IsKey("dmh") && ContentSourceProtocol.IsKey("dmh15") && !ContentSourceProtocol.IsKey("dmh16") && !ContentSourceProtocol.IsKey("dml00"), "content source keys are exactly dmh and dmh00-dmh15");
+    }
+
+    private static void ModSources(Action<bool, string> check, HostModLinkSet sampleSet)
+    {
+        byte[] Doorman(string json) => B(json);
+        // doorman.json: update.repository, else the first GitHub link.
+        var update = HostModSources.ParseDoorman(Doorman("{\"bundle\":\"aryx_cargoplane1\",\"update\":{\"repository\":\"Aryx3D/Aryx-MC260-Chimera\"},\"links\":[{\"label\":\"x\",\"url\":\"https://github.com/Other/Repo\"}]}"), "", "a.doorman.json");
+        check(update != null && update.Bundle == "aryx_cargoplane1" && update.Link.Repository == "Aryx3D/Aryx-MC260-Chimera" && update.Link.Tag == "", "doorman.json update.repository is the preferred source");
+        var linked = HostModSources.ParseDoorman(Doorman("{\"plugin\":\"dani.ThunderboltE\",\"links\":[{\"label\":\"Discord\",\"url\":\"https://discord.gg/x\"},{\"label\":\"GitHub\",\"url\":\"https://github.com/kingwixly/dani-A10E/releases/tag/1.0.0\"}]}"), "", "b");
+        check(linked != null && linked.Plugin == "dani.ThunderboltE" && linked.Link.Repository == "kingwixly/dani-A10E" && linked.Link.Tag == "1.0.0", "otherwise the first GitHub link is used");
+        var implied = HostModSources.ParseDoorman(Doorman("{\"name\":\"Embedded\",\"links\":[{\"label\":\"GitHub\",\"url\":\"https://github.com/O/R\"}]}"), "owner.plugin", "embedded");
+        check(implied != null && implied.Plugin == "owner.plugin", "an embedded doorman.json without ids belongs to its DLL's plugin");
+        check(HostModSources.ParseDoorman(Doorman("{\"bundle\":\"x\",\"links\":[{\"label\":\"Site\",\"url\":\"https://example.com\"}]}"), "", "c") == null
+            && HostModSources.ParseDoorman(Doorman("{\"links\":[{\"url\":\"https://github.com/O/R\"}]}"), "", "d") == null
+            && HostModSources.ParseDoorman(Doorman("not json"), "p", "e") == null && HostModSources.ParseDoorman(new byte[HostModSources.MaxDoormanBytes + 1], "p", "f") == null,
+            "doorman.json without a GitHub source or an identity is ignored");
+
+        // Merge: the host's file wins; doorman.json covers content by bundle
+        // ID or by its wrapper DLL's hash; plugin links get the DLL hash.
+        string chimeraDll = new string('c', 64), a10eDll = new string('a', 64), f15Dll = new string('f', 64);
+        var snapshot = new GameplayFingerprintSnapshot { Ready = true, Complete = true, LoaderVersion = "2.1.2", Records = new[] {
+            new GameplayFileRecord { Kind = "content", Id = "a10e", Version = "1.0.0", Hash = a10eDll },
+            new GameplayFileRecord { Kind = "content", Id = "aryx_cargoplane1", Version = "1.2.4", Hash = chimeraDll },
+            new GameplayFileRecord { Kind = "content", Id = "pb22trident", Version = "1.2.2", Hash = new string('b', 64) } } };
+        var notes = new List<string>();
+        var host = HostModLinks.Parse(B(Json(ModPw("local.f15ex.mtd", F15, "pw") + "," + Mod("aryx_cargoplane1", Chimera), ",\"publishedCopy\":\"" + Repo + "\"")), notes)!;
+        var doorman = new[] {
+            HostModSources.ParseDoorman(Doorman("{\"bundle\":\"aryx_cargoplane1\",\"update\":{\"repository\":\"Someone/Else\"}}"), "", "1")!,
+            HostModSources.ParseDoorman(Doorman("{\"plugin\":\"dani.ThunderboltE\",\"update\":{\"repository\":\"kingwixly/dani-A10E\"}}"), "", "2")!,
+            HostModSources.ParseDoorman(Doorman("{\"plugin\":\"unloaded.plugin\",\"update\":{\"repository\":\"O/Unloaded\"}}"), "", "3")! };
+        var hashes = new Dictionary<string, string> { ["dani.ThunderboltE"] = a10eDll, ["local.f15ex.mtd"] = f15Dll, ["aryx_cargoplane1"] = chimeraDll };
+        var merged = HostModSources.Build(host, doorman, hashes, snapshot, notes, out int fromHost, out int fromDoorman)!;
+        check(fromHost == 2 && fromDoorman == 1 && merged.Links.Select(l => l.Id).SequenceEqual(new[] { "a10e", "aryx_cargoplane1", "local.f15ex.mtd" }),
+            "host links and a wrapper plugin's doorman.json are merged; unloaded plugins add nothing");
+        check(merged.Links.Single(l => l.Id == "aryx_cargoplane1").Repository == "Aryx3D/Aryx-MC260-Chimera", "the host's link wins over a mod's doorman.json");
+        check(merged.Links.Single(l => l.Id == "a10e").Repository == "kingwixly/dani-A10E" && merged.Links.Single(l => l.Id == "a10e").Sha256 == "",
+            "content inside a wrapper DLL is matched by the DLL's fingerprint hash");
+        check(merged.Links.Single(l => l.Id == "local.f15ex.mtd").Sha256 == f15Dll && merged.Links.Single(l => l.Id == "aryx_cargoplane1").Sha256 == ""
+            && merged.Links.Single(l => l.Id == "local.f15ex.mtd").Password == "pw",
+            "a host-linked plugin carries its loaded DLL hash; content relies on the fingerprints");
+        check(merged.PublishedCopy == "Owner/Server-Links" && HostModSources.Uncovered(merged, snapshot).SequenceEqual(new[] { "pb22trident 1.2.2" }),
+            "the published repository is kept and uncovered content is listed for the host");
+        notes.Clear();
+        var conflicting = HostModSources.Build(null, new[] {
+            HostModSources.ParseDoorman(Doorman("{\"bundle\":\"pb22trident\",\"update\":{\"repository\":\"A/One\"}}"), "", "x")!,
+            HostModSources.ParseDoorman(Doorman("{\"bundle\":\"pb22trident\",\"update\":{\"repository\":\"B/Two\"}}"), "", "y")! }, hashes, snapshot, notes, out _, out _);
+        check(conflicting == null && notes.Single().Contains("conflicting"), "conflicting doorman.json sources are reported, not guessed");
+        check(HostModSources.Build(null, Array.Empty<DoormanSource>(), hashes, snapshot, new List<string>(), out _, out _) == null, "nothing to advertise without links");
+
+        // The generated published copy parses back to the identical payload.
+        var awkward = new HostModLinkSet(new[] {
+            new HostModLink { Id = "a", Repository = "O/R", Tag = "v1.0+b", Asset = "My Mod \"x\".7z", Password = "p\\w \"q\"", Sha256 = new string('e', 64) },
+            new HostModLink { Id = "b", Repository = "O/S", Tag = "2.0" }, new HostModLink { Id = "c", Repository = "O/T" } }, "Owner/Server-Links");
+        foreach (var candidate in new[] { merged, awkward, sampleSet })
+        {
+            var round = HostModLinks.Parse(B(HostModLinks.PublishedJson(candidate)), new List<string>());
+            check(round != null && round.Payload == candidate.Payload && round.PublishedCopy == candidate.PublishedCopy && HostModLinks.FromPublishedCopy(B(HostModLinks.PublishedJson(candidate)), candidate.Digest.Substring(0, 24)) != null,
+                "the generated published copy reproduces the advertised links exactly (" + candidate.Links.Length + " links)");
+        }
+        string folder = Path.Combine(Path.GetTempPath(), "doorman-published-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var first = HostModSourceScanner.WritePublished(folder, merged);
+            var second = HostModSourceScanner.WritePublished(folder, awkward);
+            check(first != null && second == first && HostModLinks.Parse(File.ReadAllBytes(second!), new List<string>())?.Digest == awkward.Digest && !File.Exists(second + ".tmp"),
+                "the server rewrites its published copy atomically");
+        }
+        finally { Directory.Delete(folder, true); }
+        notes.Clear();
+        check(HostModLinks.Parse(B(Json("{\"id\":\"a\",\"github\":\"" + Chimera + "\",\"sha256\":\"XYZ\"}")), notes) == null && notes.Any(n => n.Contains("sha256")),
+            "an invalid sha256 in a host or published file is rejected");
     }
 
     private static Func<string, string> Reader(Dictionary<string, string> values) => key => values.TryGetValue(key, out var value) ? value : "";

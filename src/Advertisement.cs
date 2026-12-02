@@ -110,39 +110,77 @@ namespace KellysJOINCHECK
             for(int i=0;i<GameplayFingerprintProtocol.MaxChunks;i++)result.Add(GameplayFingerprintProtocol.Key(i));
             result.Add(HostModLinkProtocol.Header);
             for(int i=0;i<HostModLinkProtocol.MaxChunks;i++)result.Add(HostModLinkProtocol.Key(i));
+            result.Add(ContentSourceProtocol.Header);
+            for(int i=0;i<ContentSourceProtocol.MaxChunks;i++)result.Add(ContentSourceProtocol.Key(i));
             return result;
         }
     }
+    // One reusable selection input, so the dedicated callback can re-run the
+    // fingerprint selection with other reservations without closures.
+    internal sealed class LinkBudgetInput
+    {
+        private Dictionary<string,string> game=new Dictionary<string,string>();
+        private Advertisement? legacy,unavailable;
+        private int legacySlots,fingerprintSlots;
+        internal Advertisement? Fingerprints{get;private set;}
+        internal Advertisement? Compact{get;private set;}
+        internal LinkBudgetInput Set(Dictionary<string,string> game,Advertisement? legacy,Advertisement? fingerprints,Advertisement? unavailable,Advertisement? compact,int legacySlots=0,int fingerprintSlots=0)
+        {
+            this.game=game;this.legacy=legacy;Fingerprints=fingerprints;this.unavailable=unavailable;Compact=compact;this.legacySlots=legacySlots;this.fingerprintSlots=fingerprintSlots;
+            return this;
+        }
+        internal GameplayPublicationBudget Select(bool legacy,int reserved)
+            =>GameplayPublicationBudget.Select(game,legacy?this.legacy:null,Fingerprints,unavailable,legacySlots,fingerprintSlots,Compact,reserved);
+    }
     internal static class HostModLinkBudget
     {
-        // Rule priority: exact gameplay fingerprints, then the short published-
-        // copy pointer, then legacy details (older clients only), then the
-        // inline list, which uses only bytes nothing else needs.
-        // budget was selected with floor reserved (bytes the link keys already
-        // occupy). Returns the frame that fits the spare bytes. When only the
-        // pointer would fit by displacing legacy details, it returns the pointer
-        // and sets displaceReserve: the caller re-selects WITHOUT legacy details
-        // with that reservation and keeps the pointer only if Accepts() agrees.
-        internal static Advertisement? Choose(GameplayPublicationBudget budget,int floor,int slots,Advertisement? inline,Advertisement? pointer,Advertisement? compact,out int displaceReserve)
+        // Rule priority: exact gameplay fingerprints, then content sources
+        // (dmh), then host mod links (dml: inline list, else the published-copy
+        // pointer), then legacy details, which only pre-fingerprint clients use.
+        // A frame that does not fit the spare bytes may displace legacy details,
+        // but only for a complete inventory (a compact frame exists) and only if
+        // gameplay verification stays at least as complete.
+        // *Floor is what each family's keys already occupy (header plus stale
+        // chunk keys), or 0 when the family has never been published.
+        internal static GameplayPublicationBudget Plan(LinkBudgetInput input,int sourceFloor,int sourceSlots,Advertisement? sources,
+            int linkFloor,int linkSlots,Advertisement? inline,Advertisement? pointer,out Advertisement? selectedSources,out Advertisement? selectedLinks,out int spare,out bool legacyDisplaced)
         {
-            displaceReserve=0;
-            int available=GameplayPublicationBudget.Limit-budget.Bytes+Math.Max(0,floor);
-            if(inline!=null&&inline.ReservedBytes(slots)<=available)return inline;
-            if(pointer==null)return null;
-            int need=pointer.ReservedBytes(slots);
-            if(need<=available)return pointer;
-            // compact exists only for a complete inventory. Without it, legacy
-            // details outrank partial fingerprints, so they also outrank the pointer.
-            if(budget.Legacy==null||compact==null)return null;
-            displaceReserve=need;
-            return pointer;
+            selectedSources=null;selectedLinks=null;
+            var baseline=input.Select(true,sourceFloor+linkFloor);
+            spare=GameplayPublicationBudget.Limit-baseline.Bytes;
+            var budget=baseline;
+            int sourceReserve=sourceFloor;
+            if(sources!=null&&Place(input,baseline,ref budget,sources.ReservedBytes(sourceSlots),sourceFloor,linkFloor))
+            {selectedSources=sources;sourceReserve=sources.ReservedBytes(sourceSlots);}
+            foreach(var candidate in new[]{inline,pointer})
+            {
+                if(candidate==null)continue;
+                if(Place(input,baseline,ref budget,candidate.ReservedBytes(linkSlots),linkFloor,sourceReserve)){selectedLinks=candidate;break;}
+            }
+            legacyDisplaced=baseline.Legacy!=null&&budget.Legacy==null;
+            return budget;
         }
-        // Dropping legacy details for the pointer must leave gameplay
-        // verification at least as complete (full frame > compact hash > none).
+        // Adds a frame needing `need` bytes in place of `floor`, keeping
+        // `other` bytes reserved for the other family.
+        private static bool Place(LinkBudgetInput input,GameplayPublicationBudget baseline,ref GameplayPublicationBudget budget,int need,int floor,int other)
+        {
+            if(need-floor<=GameplayPublicationBudget.Limit-budget.Bytes)
+            {
+                // Fitting must not lose the current legacy details or weaken verification.
+                var fitted=input.Select(budget.Legacy!=null,need+other);
+                if((budget.Legacy==null||fitted.Legacy!=null)&&Accepts(budget,fitted,input.Fingerprints,input.Compact)){budget=fitted;return true;}
+            }
+            if(budget.Legacy==null||input.Compact==null)return false;
+            var after=input.Select(false,need+other);
+            if(!Accepts(baseline,after,input.Fingerprints,input.Compact))return false;
+            budget=after;return true;
+        }
+        // Verification must stay at least as complete (full frame > compact
+        // content-set hash > none).
         internal static bool Accepts(GameplayPublicationBudget before,GameplayPublicationBudget after,Advertisement? full,Advertisement? compact)
         {
             int rank=Rank(after.Fingerprints,full,compact);
-            return rank>0&&rank>=Rank(before.Fingerprints,full,compact)&&after.HasMarker&&after.Bytes<=GameplayPublicationBudget.Limit;
+            return rank>=Rank(before.Fingerprints,full,compact)&&(rank>0||before.Fingerprints==after.Fingerprints)&&after.HasMarker==before.HasMarker&&after.Bytes<=GameplayPublicationBudget.Limit;
         }
         private static int Rank(Advertisement? value,Advertisement? full,Advertisement? compact)
             =>value!=null&&ReferenceEquals(value,full)?2:value!=null&&ReferenceEquals(value,compact)?1:0;

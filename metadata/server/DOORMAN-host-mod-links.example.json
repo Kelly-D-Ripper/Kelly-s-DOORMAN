@@ -1,12 +1,13 @@
 {
   "_help": [
-    "Optional. Rename this file to DOORMAN-host-mod-links.json and restart the server; DOORMAN Server reads it once at startup.",
-    "List mods your server runs that have no DOORMAN JSON or NOMNOM entry, so joining players' DOORMAN knows where to download them.",
-    "id: the server's gameplay content ID (as shown in a player's DOORMAN Copy report) or the mod's BepInEx plugin GUID.",
+    "Optional. DOORMAN Server already tells players' DOORMAN where to download most mods: each mod file's hash (found in the NOMNOM mod index) and the GitHub link in a mod's own doorman.json. The server log lists the mods that rely on NOMNOM.",
+    "Use this file for mods that neither covers, such as code mods players must also install. Rename it to DOORMAN-host-mod-links.json and restart the server; it is read once at startup.",
+    "id: the server's gameplay content ID (as shown in a player's DOORMAN Copy report) or the mod's BepInEx plugin GUID. Your link replaces the mod's own doorman.json link.",
     "github: a https://github.com repository, release page or release download link. A download link pins the exact file.",
     "password (optional): only for a .7z or .zip release download, and only if its author lets you share it. Players' DOORMAN uses it to unpack that one file; anyone can read it.",
-    "Links are hints from you, the host. Players' DOORMAN still checks every download against this server's exact file fingerprints.",
-    "Server rules have little spare space, so about three links fit directly. For more, put this same file, named DOORMAN-host-mod-links.json, in the top folder of a public GitHub repository's default branch and set publishedCopy to that repository's https://github.com link. The server then sends only a short pointer, and players' DOORMAN rejects the copy if its links differ from this file.",
+    "Links are hints. Players' DOORMAN still checks every download against this server's exact files before installing it.",
+    "If the server log says the links do not fit the server rules, set publishedCopy to a public GitHub repository link and upload the server's generated DOORMAN-host-mod-links.published.json to that repository's default branch as DOORMAN-host-mod-links.json. The server then sends a short pointer instead.",
+    "To turn off the automatic hashes and doorman.json links, set AdvertiseModSources = false in kelly.nuclearoption.joincheck.server.cfg. This file is used either way.",
     "JSON has no comments; unknown fields such as _help are ignored."
   ],
   "schema": 1,

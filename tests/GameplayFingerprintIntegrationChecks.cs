@@ -426,7 +426,8 @@ internal static class GameplayFingerprintIntegrationRegression
                 "cached " + callback + " callback neither rescans nor hashes installed files");
         }
         var dedicated = Method(server, "ServerPlugin", "AdvertiseDedicated");
-        check(Calls(dedicated, "GetCompact", "GameplayAdvertisementCache") && Calls(dedicated, "Select", "GameplayPublicationBudget"),
+        // Plan runs GameplayPublicationBudget.Select (with the compact frame) for every reservation it tries.
+        check(Calls(dedicated, "GetCompact", "GameplayAdvertisementCache") && (Calls(dedicated, "Select", "GameplayPublicationBudget") || Calls(dedicated, "Plan", "HostModLinkBudget")),
             "dedicated publication evaluates complete compact snapshot alongside full and legacy frames");
         foreach (string publicationName in new[] { "PublishHosted", "PublishDedicated" })
         {

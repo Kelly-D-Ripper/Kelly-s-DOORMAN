@@ -45,6 +45,8 @@
     <Compile Include="src\InstalledContentMetadata.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\InstalledFilePolicy.cs" />
     <Compile Include="src\HostModLinks.cs" />
+    <Compile Include="src\HostModSources.cs" Condition="'$(ServerBuild)' == 'true'" />
+    <Compile Include="src\HostModSourceScanner.cs" Condition="'$(ServerBuild)' == 'true'" />
     <Compile Include="src\ModListWorkflow.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NativeModListsUi.cs" Condition="'$(ServerBuild)' != 'true'" />
     <Compile Include="src\NativeScrollbars.cs" Condition="'$(ServerBuild)' != 'true'" />
