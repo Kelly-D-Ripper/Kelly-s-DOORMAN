@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>A server browser and mod manager for Nuclear Option.</b><br>
-  "Incorrect version" is a diagnosis, not a treatment plan. DOORMAN tells you what's missing, wrong or extra, then fetches it.
+  Your mods, checked at the door. Missing, wrong or extra? One button sorts the lot.
 </p>
 
 <p align="center">

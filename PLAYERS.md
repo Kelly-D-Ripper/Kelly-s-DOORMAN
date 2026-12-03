@@ -1,6 +1,6 @@
 # Kelly's DOORMAN
 
-Nuclear Option says "Incorrect version" and leaves you to guess. DOORMAN tells you which mods are missing, wrong or extra, then helps you fix them.
+Your mods, checked at the door. DOORMAN tells you which mods are missing, wrong or extra, then helps you fix them.
 
 ## Install
 

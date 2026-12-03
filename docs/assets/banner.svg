@@ -8,8 +8,8 @@
   <rect width="1280" height="400" fill="url(#glow)"/>
   <text x="64" y="82" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="15" letter-spacing="4" fill="#7FA3B3">NUCLEAR OPTION SERVER BROWSER &amp; MOD MANAGER</text>
   <text x="62" y="152" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="64" font-weight="700" fill="#EEF4F6">Kelly's DOORMAN</text>
-  <text x="64" y="200" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="26" fill="#BFD0D6">"Incorrect version" is not an <tspan font-weight="700" fill="#4FD1C5">instruction</tspan>.</text>
-  <text x="64" y="236" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#7FA3B3">See what's missing, wrong or extra. Then let it fetch the lot.</text>
+  <text x="64" y="200" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="26" fill="#BFD0D6">Your mods, checked at the <tspan font-weight="700" fill="#4FD1C5">door</tspan>.</text>
+  <text x="64" y="236" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#7FA3B3">Missing, wrong or extra? One button sorts the lot.</text>
   <rect x="64" y="258" width="96" height="4" rx="2" fill="#4FD1C5"/>
   <rect x="752" y="28" width="480" height="282" rx="6" fill="#0E161D" fill-opacity="0.94" stroke="#24343F" stroke-width="1"/>
   <text x="776" y="58" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" letter-spacing="3" fill="#7FA3B3">SERVER CHECKLIST</text>
