@@ -1,29 +1,30 @@
-# Kelly's DOORMAN 1.4.0-rc.36
+# Kelly's DOORMAN
 
-A server browser and mod manager for Nuclear Option. Because "incorrect version" is a diagnosis.
+Nuclear Option says "Incorrect version" and leaves you to guess. DOORMAN tells you which mods are missing, wrong or extra, then helps you fix them.
 
 ## Install
 
 1. Install BepInEx 5 and Blueprinter. Neither is included.
-2. Close the game. Extract this ZIP into your Nuclear Option folder and replace old DOORMAN files. Keep your configs.
-3. Launch through Steam. Remove duplicate JOINCHECK DLLs. Keep both helpers.
+2. Close the game. Extract the **CLIENT** or **FULL** ZIP into your Nuclear Option folder. Replace old DOORMAN files and keep your configs.
+3. Start the game through Steam.
 
-FULL includes client and hosting support. CLIENT is for players. Hosts can link unlisted mods: see `BepInEx/config/DOORMAN-host-mod-links.example.json`.
+## Join a modded server
 
-## Use
+1. Find the server and press **CHECK MODS**.
+2. Press **Setup mods**. DOORMAN downloads what it can. If it asks, press it again to approve.
+3. Press **Proceed**. The game restarts and brings you back to the server.
+4. Press **Join server**.
 
-- **Mods** manages maps, saved lists, updates and prerequisites. **Install mod / map** accepts supported GitHub links.
-- Select mods and choose **Delete addon** for each. Restart once to remove the confirmed files. Settings and saved update backups are kept.
-- Select a mod and press **Versions** to restore a saved copy.
-- The main menu flags available updates, with a button for DOORMAN. Updates that change its helpers need a manual install.
-- Maps lists NOCustomMaps and NOMapLoader files. **Setup mods** can fetch supported maps and loaders, including Wake and Ironjaw; unfamiliar packages may need manual installation. Ironjaw's server map name does not identify its version.
-- Show incompatible servers, save favourites and use **Setup mods** before joining. Supported mods download automatically. Proceed to restart; existing files are backed up.
-- **Setup mods** also uses NOSMR's reported gameplay list, which may be outdated and cannot verify exact files. Optional utilities stay untouched.
-- **Copy report** supplies the host with mod and download details. Exact file checks need a compatible DOORMAN server. Loading errors still matter.
-- Press F8 for the last checklist. Saved lists are in `BepInEx/plugins/DOORMAN-Lists`.
+Anything DOORMAN can't fetch gets a **Visit GitHub** button. **OPTIONAL** rows are extras the host recommends. Skip them if you like.
 
-Restart blocked? Choose **Restart manually**, then launch through Steam once it shows Play.
+## Handy bits
 
-On Proton, choose **Restart manually** and reopen through Steam. Proton support is experimental.
+- **Mods** turns mods on and off, saves mod lists, checks for updates and installs from a GitHub link with **Install mod / map**.
+- The server browser can show incompatible servers and favourites.
+- **F8** reopens the last checklist. **Copy report** gives the host something useful to read.
+- Restart blocked? Choose **Restart manually**, then start through Steam once it shows Play.
+- Something broken? See [Recovery](docs/RECOVERY.md).
 
-[Recovery](docs/RECOVERY.md) | [Modder instructions](docs/DEVELOPER.md)
+Hosting? See [Hosting](docs/HOSTING.md). Making mods? See the [Modder guide](docs/DEVELOPER.md).
+
+Showing you an incompatible server doesn't make you compatible. Nice try though.
