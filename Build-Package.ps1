@@ -50,12 +50,12 @@ $testLog = Join-Path $evidence 'test-results.txt'
 if ($LASTEXITCODE -ne 0) { throw 'Regression checks failed.' }
 $match = [regex]::Match((Get-Content -LiteralPath $testLog -Raw),'PASS: (\d+) regression')
 if (!$match.Success) { throw 'Tests did not complete successfully.' }
-foreach ($file in @('README.md','RELEASE-NOTES.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md')) {
+foreach ($file in @('README.md','PLAYERS.md','RELEASE-NOTES.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md')) {
     if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw).Contains([char]0x2014)) { throw "Em dash in $file" }
 }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/DEVELOPER.md') -Raw),'\S+').Count -gt 720) { throw 'Developer guide exceeds 720 words.' }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/HOSTING.md') -Raw),'\S+').Count -gt 500) { throw 'Hosting guide exceeds 500 words.' }
-if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Raw),'\S+').Count -gt 300) { throw 'README exceeds 300 words.' }
+if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'PLAYERS.md') -Raw),'\S+').Count -gt 300) { throw 'Player guide exceeds 300 words.' }
 . (Join-Path $PSScriptRoot 'build-tools\New-CrossPlatformZip.ps1')
 function New-VerifiedPackage {
     param([string]$Name,[array]$Files)
@@ -84,7 +84,8 @@ function New-VerifiedPackage {
     return (Get-FileHash -LiteralPath $zipPath | Select-Object Path,Hash)
 }
 $docs = @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','LICENSE')
-$common = @($docs | ForEach-Object { @{ From=(Join-Path $PSScriptRoot $_); To=$_ } })
+# Packages ship the plain player guide as README.md; the repository README is the GitHub page.
+$common = @($docs | ForEach-Object { @{ From=(Join-Path $PSScriptRoot $(if ($_ -eq 'README.md') { 'PLAYERS.md' } else { $_ })); To=$_ } })
 $common += @{ From=$client; To='BepInEx/plugins/KellysJOINCHECK.dll' }
 $common += @{ From=$startup; To='BepInEx/patchers/KellysDOORMANStartup.dll' }
 $common += @{ From=$restart; To='BepInEx/DOORMAN/KellysDOORMANRestart.exe' }
@@ -92,7 +93,7 @@ $artifacts = @()
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-FULL" ($common+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-CLIENT" $common
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$serverVersion-rc.36-SERVER" (($common | Where-Object { $_.To -in @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','LICENSE') })+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
-$sourceNames = @('README.md','LICENSE','.gitignore','.gitattributes','KellysDOORMAN.csproj','Build-Package.ps1','build-tools/New-CrossPlatformZip.ps1','tests/Tests.csproj','tests/Program.cs','tests/ModChecks.cs','tests/UpdateChecks.cs','tests/StartupChecks.cs','tests/NativeBrowserLayout.json','startup/DoormanStartup.csproj','startup/DoormanStartupPatcher.cs','startup/DoormanStartupPatch.cs','startup/DoormanRuntimeHooks.cs','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','RELEASE-NOTES.md')
+$sourceNames = @('README.md','LICENSE','.gitignore','.gitattributes','KellysDOORMAN.csproj','Build-Package.ps1','build-tools/New-CrossPlatformZip.ps1','tests/Tests.csproj','tests/Program.cs','tests/ModChecks.cs','tests/UpdateChecks.cs','tests/StartupChecks.cs','tests/NativeBrowserLayout.json','startup/DoormanStartup.csproj','startup/DoormanStartupPatcher.cs','startup/DoormanStartupPatch.cs','startup/DoormanRuntimeHooks.cs','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','RELEASE-NOTES.md','PLAYERS.md','docs/assets/banner.svg')
 $sourceNames += @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File | ForEach-Object { 'src/'+$_.Name })
 $sourceNames += @('restart/RestartHelper.csproj','restart/Program.cs','restart/StatusWindow.cs','restart/RestartLaunchPolicy.cs','restart/SteamSessionState.cs','restart/RestartProcessFamily.cs','restart/DesktopRestartBroker.cs','tests/WorkflowChecks.cs','tests/RestartChecks.cs')
 $sourceNames += @('startup/DoormanRuntimeHost.cs','build-tools/Test-DetachedRestart.ps1')

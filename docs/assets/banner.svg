@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Kelly's DOORMAN for Nuclear Option">
+  <defs>
+    <radialGradient id="glow" cx="990" cy="170" r="420" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4FD1C5" stop-opacity="0.16"/><stop offset="1" stop-color="#4FD1C5" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="1280" height="400" fill="#070B10"/>
+  <rect width="1280" height="400" fill="url(#grid)"/>
+  <rect width="1280" height="400" fill="url(#glow)"/>
+  <text x="64" y="82" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="15" letter-spacing="4" fill="#7FA3B3">NUCLEAR OPTION SERVER BROWSER &amp; MOD MANAGER</text>
+  <text x="62" y="152" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="64" font-weight="700" fill="#EEF4F6">Kelly's DOORMAN</text>
+  <text x="64" y="200" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="26" fill="#BFD0D6">"Incorrect version" is not an <tspan font-weight="700" fill="#4FD1C5">instruction</tspan>.</text>
+  <text x="64" y="236" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#7FA3B3">See what's missing, wrong or extra. Then let it fetch the lot.</text>
+  <rect x="64" y="258" width="96" height="4" rx="2" fill="#4FD1C5"/>
+  <rect x="752" y="28" width="480" height="282" rx="6" fill="#0E161D" fill-opacity="0.94" stroke="#24343F" stroke-width="1"/>
+  <text x="776" y="58" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" letter-spacing="3" fill="#7FA3B3">SERVER CHECKLIST</text>
+  <text x="1208" y="58" text-anchor="end" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" fill="#F2A541">3 TO FIX</text>
+  <text x="776" y="88" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#EEF4F6">Modded Dogfights #2</text>
+  <rect x="752" y="102" width="480" height="1" fill="#24343F"/>
+  <circle cx="782" cy="123" r="4" fill="#58E187"/>
+  <text x="796" y="128" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" fill="#58E187">OK</text>
+  <text x="920" y="128" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" fill="#BFD0D6">Wake Island 2.1</text>
+  <rect x="776" y="144" width="432" height="1" fill="#24343F" fill-opacity="0.6"/>
+  <circle cx="782" cy="157" r="4" fill="#F2A541"/>
+  <text x="796" y="162" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" fill="#F2A541">MISSING</text>
+  <text x="920" y="162" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" fill="#BFD0D6">F-15EX 1.0.25</text>
+  <rect x="1128.8" y="145" width="79.2" height="24" rx="3" fill="#123532" stroke="#4FD1C5" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="1168.4" y="161" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="11" fill="#4FD1C5">DOWNLOAD</text>
+  <rect x="776" y="178" width="432" height="1" fill="#24343F" fill-opacity="0.6"/>
+  <circle cx="782" cy="191" r="4" fill="#E5675C"/>
+  <text x="796" y="196" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" fill="#E5675C">WRONG VERSION</text>
+  <text x="920" y="196" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" fill="#BFD0D6">MiG-29 1.3 → 1.4</text>
+  <rect x="1136.2" y="179" width="71.8" height="24" rx="3" fill="#123532" stroke="#4FD1C5" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="1172.1" y="195" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="11" fill="#4FD1C5">REPLACE</text>
+  <rect x="776" y="212" width="432" height="1" fill="#24343F" fill-opacity="0.6"/>
+  <circle cx="782" cy="225" r="4" fill="#4FD1C5"/>
+  <text x="796" y="230" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="12" fill="#4FD1C5">OPTIONAL</text>
+  <text x="920" y="230" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" fill="#BFD0D6">TALON Client UI</text>
+  <rect x="1084.4" y="213" width="123.6" height="24" rx="3" fill="#123532" stroke="#4FD1C5" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="1146.2" y="229" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="11" fill="#4FD1C5">INSTALL ADD-ON</text>
+  <rect x="776" y="262" width="210" height="34" rx="3" fill="#4FD1C5"/>
+  <text x="881" y="284" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="14" font-weight="700" fill="#070B10">SETUP MODS</text>
+  <rect x="998" y="262" width="210" height="34" rx="3" fill="none" stroke="#24343F" stroke-width="1.5"/>
+  <text x="1103" y="284" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="14" fill="#7FA3B3">JOIN SERVER</text>
+  <rect x="0" y="322" width="1280" height="78" fill="#070B10" fill-opacity="0.92"/>
+  <rect x="0" y="322" width="1280" height="1" fill="#4FD1C5" fill-opacity="0.35"/>
+  <rect x="64" y="346" width="102" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="115.0" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">CHECK MODS</text>
+  <rect x="174" y="346" width="102" height="30" rx="3" fill="#123532" stroke="#4FD1C5" stroke-width="1"/><text x="225.0" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#4FD1C5">SETUP MODS</text>
+  <rect x="284" y="346" width="55" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="311.5" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">MAPS</text>
+  <rect x="347" y="346" width="94" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="394.0" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">MOD LISTS</text>
+  <rect x="449" y="346" width="79" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="488.5" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">UPDATES</text>
+  <rect x="536" y="346" width="102" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="587.0" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">FAVOURITES</text>
+  <rect x="646" y="346" width="133" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="712.5" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">GITHUB INSTALL</text>
+  <rect x="787" y="346" width="102" height="30" rx="3" fill="#141C22" stroke="#33424B" stroke-width="1"/><text x="838.0" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#BFD0D6">HOST LINKS</text>
+  <rect x="1104" y="346" width="160" height="30" rx="3" fill="#123532"/>
+  <text x="1184" y="366" text-anchor="middle" font-family="Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="13" fill="#4FD1C5">F8 · Copy report</text>
+</svg>
