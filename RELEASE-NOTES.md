@@ -1,4 +1,4 @@
-# Kelly's DOORMAN 1.4.0
+# Kelly's DOORMAN 2.0
 
 Everything since 1.0. In 1.0, DOORMAN told you what was wrong. Now it mostly fixes it for you.
 

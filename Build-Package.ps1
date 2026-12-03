@@ -4,12 +4,15 @@ param(
     [string]$OutputDir = '',
     [string]$BlueprinterPath = '',
     [string]$ReuseUnchangedFrom = '',
-    [switch]$RebuildStartup
+    [switch]$RebuildStartup,
+    [switch]$RebuildServer
 )
 $ErrorActionPreference = 'Stop'
-$version = '1.4.0'
+$version = '2.0.0'
 $serverVersion = '1.2.0'
-$packageVersion = '1.4.0-rc.36'
+$packageVersion = '2.0.0-rc.37'
+# Release candidates label the SERVER package with the same RC suffix.
+$serverPackage = $serverVersion + $(if ($packageVersion -match '(-rc\.\d+)$') { $Matches[1] } else { '' })
 if (!(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src\SelfUpdateRelease.cs') -Raw).Contains('Installed="'+$packageVersion+'"')) { throw 'Set SelfUpdateRelease.Installed to the package version before building.' }
 if (!$BlueprinterPath) { $BlueprinterPath = Join-Path $GameDir 'BepInEx\plugins\Blueprinter_2.0.1.dll' }
 $BlueprinterPath = [IO.Path]::GetFullPath($BlueprinterPath)
@@ -43,7 +46,7 @@ foreach ($build in @(
 $reusedComponents = @()
 if ($ReuseUnchangedFrom) {
     . (Join-Path $PSScriptRoot 'build-tools\Use-UnchangedComponents.ps1')
-    $reusedComponents = @(Use-UnchangedComponents -Root $PSScriptRoot -PackageDirectory ([IO.Path]::GetFullPath($ReuseUnchangedFrom)) -GameDir $GameDir -RebuildStartup:$RebuildStartup)
+    $reusedComponents = @(Use-UnchangedComponents -Root $PSScriptRoot -PackageDirectory ([IO.Path]::GetFullPath($ReuseUnchangedFrom)) -GameDir $GameDir -RebuildStartup:$RebuildStartup -RebuildServer:$RebuildServer)
 }
 $testLog = Join-Path $evidence 'test-results.txt'
 & $DotnetPath run --project (Join-Path $PSScriptRoot 'tests\Tests.csproj') -c Release "-p:GameDir=$GameDir" -- $GameDir $client $server $startup $restart $BlueprinterPath 2>&1 | Tee-Object -FilePath $testLog
@@ -51,7 +54,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Regression checks failed.' }
 $match = [regex]::Match((Get-Content -LiteralPath $testLog -Raw),'PASS: (\d+) regression')
 if (!$match.Success) { throw 'Tests did not complete successfully.' }
 foreach ($file in @('README.md','PLAYERS.md','RELEASE-NOTES.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md')) {
-    if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw).Contains([char]0x2014)) { throw "Em dash in $file" }
+    if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw -Encoding UTF8).Contains([char]0x2014)) { throw "Em dash in $file" }
 }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/DEVELOPER.md') -Raw),'\S+').Count -gt 720) { throw 'Developer guide exceeds 720 words.' }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/HOSTING.md') -Raw),'\S+').Count -gt 500) { throw 'Hosting guide exceeds 500 words.' }
@@ -72,7 +75,8 @@ function New-VerifiedPackage {
     try {
         if (Compare-Object ($zip.Entries.FullName | Sort-Object) ($Files.To | Sort-Object)) { throw "Unexpected package member in $Name." }
         $expectedGuides = @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md')
-        if (Compare-Object ($zip.Entries.FullName | Where-Object { $_ -like '*.md' } | Sort-Object) ($expectedGuides | Sort-Object)) { throw "Package must contain exactly four guides: $Name." }
+        # SOURCE carries every repository guide; its exact member list is checked above.
+        if ($Name -notlike '*-SOURCE' -and (Compare-Object ($zip.Entries.FullName | Where-Object { $_ -like '*.md' } | Sort-Object) ($expectedGuides | Sort-Object))) { throw "Package must contain exactly four guides: $Name." }
         if ($zip.Entries.FullName | Where-Object { $_ -match '(?i)(^|/)(previews|DOORMAN-Previews)/|\.doorman\.json$|\.(png|jpe?g)$' -and $_ -ne 'metadata/client/doorman.png' }) { throw "Sample preview/image files must not be shipped in $Name." }
         foreach ($file in $Files) {
             $stream = $zip.GetEntry($file.To).Open(); $sha = [Security.Cryptography.SHA256]::Create()
@@ -92,7 +96,7 @@ $common += @{ From=$restart; To='BepInEx/DOORMAN/KellysDOORMANRestart.exe' }
 $artifacts = @()
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-FULL" ($common+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
 $artifacts += New-VerifiedPackage "KellysDOORMAN-$packageVersion-CLIENT" $common
-$artifacts += New-VerifiedPackage "KellysDOORMAN-$serverVersion-rc.36-SERVER" (($common | Where-Object { $_.To -in @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','LICENSE') })+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
+$artifacts += New-VerifiedPackage "KellysDOORMAN-$serverPackage-SERVER" (($common | Where-Object { $_.To -in @('README.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','LICENSE') })+@{ From=$server; To='BepInEx/plugins/KellysJOINCHECKServer.dll' }+@{ From=(Join-Path $PSScriptRoot 'metadata/server/DOORMAN-host-mod-links.example.json'); To='BepInEx/config/DOORMAN-host-mod-links.example.json' })
 $sourceNames = @('README.md','LICENSE','.gitignore','.gitattributes','KellysDOORMAN.csproj','Build-Package.ps1','build-tools/New-CrossPlatformZip.ps1','tests/Tests.csproj','tests/Program.cs','tests/ModChecks.cs','tests/UpdateChecks.cs','tests/StartupChecks.cs','tests/NativeBrowserLayout.json','startup/DoormanStartup.csproj','startup/DoormanStartupPatcher.cs','startup/DoormanStartupPatch.cs','startup/DoormanRuntimeHooks.cs','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md','RELEASE-NOTES.md','PLAYERS.md','docs/assets/banner.svg')
 $sourceNames += @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File | ForEach-Object { 'src/'+$_.Name })
 $sourceNames += @('restart/RestartHelper.csproj','restart/Program.cs','restart/StatusWindow.cs','restart/RestartLaunchPolicy.cs','restart/SteamSessionState.cs','restart/RestartProcessFamily.cs','restart/DesktopRestartBroker.cs','tests/WorkflowChecks.cs','tests/RestartChecks.cs')
@@ -139,7 +143,7 @@ $record = [ordered]@{
     blueprinterValidationPath=$BlueprinterPath
     databaseImpact='none'
     candidateConfigurationImpact='Opt-in server map setup queues verified loaders and map files for restart; replaced files retain rollback copies. Ironjaw may install its bundled missions and create its own configs according to that mod. Existing DOORMAN configs and saved lists remain intact. Database impact: none. No live installation, server restart or publication.'
-    candidateRegression='rc.36: audited Su-30 content and plugin identities resolve the catalogue download and existing installation. Exact fingerprint checks remain required. Retains RC35 menu and footer fixes. Protocol 3 and audited-v2 unchanged; live acceptance recorded separately.'
+    candidateRegression='rc.37: server 1.2.0 mod sources (hash prefixes, doorman.json and host links, rotation maps, optional add-ons); client hash lookup in NOMNOM, host-linked plugins and .7z archives, rotation map setup and newer map releases. Startup and restart helper inputs unchanged from RC36. Protocol 3 and audited-v2 unchanged; live acceptance recorded separately.'
     candidateInGameAcceptance='Automated checks run during build. In-game, live download and multiplayer acceptance are recorded separately. The build itself does not install, restart or publish anything.'
     configurationImpact='Existing configs and saved lists are preserved. The opt-in self-update adds a receipt and client backup under BepInEx/cache. Database impact is none.'
     regressionChecks=[int]$match.Groups[1].Value

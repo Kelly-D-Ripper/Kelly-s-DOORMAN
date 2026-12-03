@@ -40,8 +40,10 @@ internal static class SelfUpdateTransactionRegression
             Fixture(fresh,3);SelfUpdateTransaction.Stage(cache,bep,fresh,"1.4.0-rc.21",sh,rh,"");string current=ModUpdateFiles.Hash(plugin);File.WriteAllText(plugin+".doorman-new","unrelated file");
             check(!SelfUpdateTransaction.Apply(cache,bep,_=>{})&&SelfUpdateTransaction.Read(cache)!.State=="failed"&&ModUpdateFiles.Hash(plugin)==current&&File.ReadAllText(plugin+".doorman-new")=="unrelated file","caught replacement failures stop restart loops and preserve the installed client and unrelated files");
             check(SelfUpdateRelease.Comparable("v1.4.0-rc.19-map-install")=="1.4.0-rc.19"&&SelfUpdateRelease.Comparable("v1.4.0")=="1.4.0","release comparison understands labelled previews and stable versions");
-            var releases=new[]{new GitHubRelease{Tag="v1.4.0-rc.19-preview",Url="https://github.com/"+SelfUpdateRelease.Repository+"/releases/tag/v1.4.0-rc.19-preview",Prerelease=true},new GitHubRelease{Tag="v1.4.0",Url="https://github.com/"+SelfUpdateRelease.Repository+"/releases/tag/v1.4.0"}};
-            check(SelfUpdateRelease.Choose(releases,true)?.Tag=="v1.4.0"&&SelfUpdateRelease.Choose(new[]{releases[0]},false)==null,"stable releases outrank previews and stable channel excludes previews");
+            // Both sample releases must be newer than the installed build.
+            string next=(Version.Parse(SelfUpdateRelease.Installed.Split('-')[0]).Major+1)+".0.0";
+            var releases=new[]{new GitHubRelease{Tag="v"+next+"-rc.19-preview",Url="https://github.com/"+SelfUpdateRelease.Repository+"/releases/tag/v"+next+"-rc.19-preview",Prerelease=true},new GitHubRelease{Tag="v"+next,Url="https://github.com/"+SelfUpdateRelease.Repository+"/releases/tag/v"+next}};
+            check(SelfUpdateRelease.Choose(releases,true)?.Tag=="v"+next&&SelfUpdateRelease.Choose(new[]{releases[0]},false)==null,"stable releases outrank previews and stable channel excludes previews");
             var api=new ReleaseHandler();var fetched=SelfUpdateRelease.Check(CancellationToken.None,api).GetAwaiter().GetResult();
             check(api.CorrectUrl&&fetched?.Tag=="v"+FutureVersion&&SelfUpdateRelease.Asset(fetched,false)?.Name=="KellysDOORMAN-"+FutureVersion+"-CLIENT.zip","self update fetches a published preview and selects the verified client package");
             fetched!.Assets[0].Name="KellysDOORMAN-1.4.0-rc.18-CLIENT.zip";check(SelfUpdateRelease.Asset(fetched,false)==null,"a release cannot silently select an older named package");

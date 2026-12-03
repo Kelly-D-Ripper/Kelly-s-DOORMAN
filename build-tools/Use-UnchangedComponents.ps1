@@ -1,9 +1,10 @@
 function Use-UnchangedComponents {
-    param([string]$Root,[string]$PackageDirectory,[string]$GameDir,[switch]$RebuildStartup)
+    param([string]$Root,[string]$PackageDirectory,[string]$GameDir,[switch]$RebuildStartup,[switch]$RebuildServer)
     $record = Get-Content -LiteralPath (Join-Path $PackageDirectory 'BUILD-RECORD.json') -Raw | ConvertFrom-Json
-    foreach ($check in @(@{File='Assembly-CSharp.dll';Hash=$record.gameAssemblyHash},@{File='UnityEngine.CoreModule.dll';Hash=$record.gameCoreAssemblyHash})) {
+    # Only the server DLL references the game's assemblies; the helpers do not.
+    if (!$RebuildServer) { foreach ($check in @(@{File='Assembly-CSharp.dll';Hash=$record.gameAssemblyHash},@{File='UnityEngine.CoreModule.dll';Hash=$record.gameCoreAssemblyHash})) {
         if ((Get-FileHash -LiteralPath (Join-Path $GameDir ('NuclearOption_Data\Managed\'+$check.File))).Hash -ne $check.Hash) { throw 'Cannot reuse components built for different game assemblies.' }
-    }
+    } }
     $version = [string]$record.packageVersion
     if ($version -notmatch '^\d+\.\d+\.\d+(?:-rc\.\d+)?$') { throw 'Invalid baseline package version.' }
     $archives = @{}
@@ -21,6 +22,7 @@ function Use-UnchangedComponents {
             @{Project='restart/RestartHelper.csproj'; Entry='BepInEx/DOORMAN/KellysDOORMANRestart.exe'; Target='restart/bin/Release/net472/KellysDOORMANRestart.exe'}
         )
         if ($RebuildStartup) { $components = @($components | Where-Object { $_.Project -ne 'startup/DoormanStartup.csproj' }) }
+        if ($RebuildServer) { $components = @($components | Where-Object { !$_.Server }) }
         $basis = [IO.Path]::GetFullPath($Root).TrimEnd('\')+'\'
         foreach ($component in $components) {
             $project = Join-Path $Root $component.Project

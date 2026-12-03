@@ -7,8 +7,8 @@ internal static class ModMenuRegression
 {
     internal static void Run(Action<bool,string> check)
     {
-        var doorman=Plugin("kelly.nuclearoption.joincheck","C:\\plugins\\KellysJOINCHECK.dll");doorman.Version="1.4.0";
-        check(ModMenuEntries.DisplayVersion(doorman)==SelfUpdateRelease.Installed&&doorman.Version=="1.4.0","DOORMAN's list and details use the full candidate version without changing plugin metadata");
+        var doorman=Plugin("kelly.nuclearoption.joincheck","C:\\plugins\\KellysJOINCHECK.dll");doorman.Version="2.0.0";
+        check(ModMenuEntries.DisplayVersion(doorman)==SelfUpdateRelease.Installed&&doorman.Version=="2.0.0","DOORMAN's list and details use the full candidate version without changing plugin metadata");
         var ordinary=Plugin("other.plugin","C:\\plugins\\Other.dll");ordinary.Version="2.3.4";
         check(ModMenuEntries.DisplayVersion(ordinary)=="2.3.4","other plugins retain their own displayed versions");
         var content=new ModEntry{Id="kelly.nuclearoption.joincheck",Content=true,Version="5.6.7"};

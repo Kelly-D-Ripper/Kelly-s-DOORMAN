@@ -2,7 +2,7 @@
   "plugin": "kelly.nuclearoption.joincheck",
   "name": "Kelly's DOORMAN",
   "author": "Kelly D. Ripper",
-  "description": "Your mods, checked at the door. DOORMAN tells you which mods are missing, wrong or extra.\n\nUse Mods to switch installed packs, save and share mod lists, and check GitHub updates. Browse custom Maps and their embedded previews. Show incompatible servers, save favourites, and use Setup mods before joining. Supported content reloads from the menus; plugin changes and downloaded updates need a restart. DOORMAN waits for loading and returns you to your selected server. Copy report shares the diagnosis; F8 reopens it.\n\nDOORMAN checks for updates. If its helpers need changing, download the complete CLIENT or FULL package. Computers remain inconvenient.",
+  "description": "Your mods, checked at the door. DOORMAN checks mod versions before you join and tells you which are missing, wrong or extra.\n\nUse Mods to switch installed packs, save and share mod lists, and check GitHub updates. Browse custom Maps and their embedded previews. Show incompatible servers, save favourites, and use Setup mods before joining. Supported content reloads from the menus; plugin changes and downloaded updates need a restart. DOORMAN waits for loading and returns you to your selected server. Copy report shares the diagnosis; F8 reopens it.\n\nDOORMAN checks for updates. If its helpers need changing, download the complete CLIENT or FULL package. Computers remain inconvenient.",
   "links": [
     {
       "label": "GitHub",

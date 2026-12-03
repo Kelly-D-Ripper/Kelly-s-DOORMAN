@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#-whats-new-in-14">What's new</a> ·
+  <a href="#-whats-new-in-20">What's new</a> ·
   <a href="#-install">Install</a> ·
   <a href="#-join-a-modded-server">Join a server</a> ·
   <a href="#-features">Features</a> ·
@@ -28,7 +28,7 @@
 
 ---
 
-## 🆕 What's new in 1.4
+## 🆕 What's new in 2.0
 
 In 1.0, DOORMAN told you what was wrong. Now it mostly fixes it for you.
 

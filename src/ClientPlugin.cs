@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace KellysJOINCHECK
 {
-    [BepInPlugin(Id, "Kelly's DOORMAN", "1.4.0")]
+    [BepInPlugin(Id, "Kelly's DOORMAN", "2.0.0")]
     [BepInDependency("com.nikkorap.blueprinter", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed partial class ClientPlugin : BaseUnityPlugin
     {
