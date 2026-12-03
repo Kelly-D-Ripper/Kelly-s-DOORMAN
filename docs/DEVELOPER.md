@@ -20,7 +20,11 @@ Create `MyMod.doorman.json`:
 }
 ```
 
-Copy `plugin` from your `BepInPlugin` attribute and keep it stable. DOORMAN reads the installed version itself. Everything except `plugin` is optional.
+Copy `plugin` from your `BepInPlugin` attribute and keep it stable. DOORMAN reads the installed version itself. Everything except `plugin` is optional. `image` must match the picture's name. Use PNG or JPEG, up to 12 MiB and 8192px per side. 1024px is plenty.
+
+Then pick one of the two options below.
+
+## Option 1: files beside the DLL
 
 Put the files in one folder and release them as a ZIP. Flat ZIPs are fine.
 
@@ -31,20 +35,33 @@ BepInEx/plugins/MyMod/
     preview.png
 ```
 
-`image` must match the image's filename. Use PNG or JPEG, up to 12 MiB and 8192px per side. 1024px is plenty.
-
 For a standalone `.nobp`, use `"bundle": "actual_internal_bundle_id"` instead of `plugin`.
 
-Prefer everything inside your DLL? Embed the files:
+## Option 2: inside the DLL
 
-```xml
-<ItemGroup>
-  <EmbeddedResource Include="MyMod.doorman.json" LogicalName="doorman.json" />
-  <EmbeddedResource Include="preview.png" LogicalName="preview.png" />
-</ItemGroup>
+1. Put `MyMod.doorman.json` and `preview.png` in your project folder.
+2. Add this to your `.csproj`:
+
+    ```xml
+    <ItemGroup>
+      <EmbeddedResource Include="MyMod.doorman.json" LogicalName="doorman.json" />
+      <EmbeddedResource Include="preview.png" LogicalName="preview.png" />
+    </ItemGroup>
+    ```
+
+3. Build and release the DLL on its own.
+
+`LogicalName` matters. Without it, the resource gets your namespace in front of its name and DOORMAN won't find it. The JSON must be called exactly `doorman.json`. `image` must match the picture's `LogicalName`, or name the picture `doorman.png` and leave out `image`.
+
+In a DLL with one plugin, you can leave out `plugin` and `name`. With several plugins, set `plugin`. Content packs inside the DLL use the plugin's card, so don't use `bundle` here.
+
+To check, run this in PowerShell. It should list `doorman.json` and your picture:
+
+```powershell
+[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("C:\path\to\MyMod.dll")).GetManifestResourceNames()
 ```
 
-In a single-plugin DLL you can leave out `plugin` and `name`.
+A `MyMod.doorman.json` beside the DLL overrides the embedded one, which is handy for testing.
 
 ## Socials
 
@@ -115,4 +132,4 @@ Use .NET 8, Nuclear Option, BepInEx 5 and Blueprinter 2.1.1:
 ./Build-Package.ps1 -GameDir 'C:/path/to/Nuclear Option'
 ```
 
-`-DotnetPath` picks an SDK and `-BlueprinterPath` a validation DLL. Packages go into `dist/`.
+Packages go into `dist/`.

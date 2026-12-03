@@ -53,7 +53,7 @@ if (!$match.Success) { throw 'Tests did not complete successfully.' }
 foreach ($file in @('README.md','RELEASE-NOTES.md','docs/RECOVERY.md','docs/DEVELOPER.md','docs/HOSTING.md')) {
     if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw).Contains([char]0x2014)) { throw "Em dash in $file" }
 }
-if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/DEVELOPER.md') -Raw),'\S+').Count -gt 650) { throw 'Developer guide exceeds 650 words.' }
+if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/DEVELOPER.md') -Raw),'\S+').Count -gt 720) { throw 'Developer guide exceeds 720 words.' }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/HOSTING.md') -Raw),'\S+').Count -gt 500) { throw 'Hosting guide exceeds 500 words.' }
 if ([regex]::Matches((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Raw),'\S+').Count -gt 300) { throw 'README exceeds 300 words.' }
 . (Join-Path $PSScriptRoot 'build-tools\New-CrossPlatformZip.ps1')
