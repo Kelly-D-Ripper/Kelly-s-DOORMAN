@@ -57,11 +57,11 @@ Each link becomes a button on your card. DOORMAN shows up to **6**, in order, so
   { "label": "Ko-fi", "url": "https://ko-fi.com/you" },
   { "label": "YouTube", "url": "https://www.youtube.com/@you" },
   { "label": "Patreon", "url": "https://www.patreon.com/you" },
-  { "label": "Bluesky", "url": "https://bsky.app/profile/you.bsky.social" }
+  { "label": "X", "url": "https://x.com/you" }
 ]
 ```
 
-Other good ones: Twitch, X, Reddit, Steam Workshop, mod.io, Thunderstore or your own website. Only the first 6 entries are read, so a broken one still uses a slot.
+Other good ones: Twitch, Bluesky, Reddit, Steam Workshop, mod.io, Thunderstore or your own website. Only the first 6 entries are read, so a broken one still uses a slot.
 
 ## Help servers send players to you
 
