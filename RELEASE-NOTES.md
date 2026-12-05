@@ -1,5 +1,10 @@
 # Kelly's DOORMAN 2.0
 
+## RC38
+
+- **Setup mods** can now open a host-linked AES-256 ZIP containing one DLL, including the Su-33M release. The client checks the archive and verifies the DLL against the server before staging it.
+- DOORMAN Server remains at 1.2.0.
+
 Everything since 1.0. In 1.0, DOORMAN told you what was wrong. Now it mostly fixes it for you.
 
 ## For players

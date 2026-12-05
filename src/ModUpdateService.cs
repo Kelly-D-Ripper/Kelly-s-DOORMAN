@@ -6,7 +6,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.Serialization;
+using System.Security.Cryptography;
 using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -411,7 +413,12 @@ namespace KellysJOINCHECK
                 else if(asset.FileName.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
                 {
                     extracted=ModUpdateFiles.Within(downloads,Guid.NewGuid().ToString("N")+".bin");
-                    if(ContainsBundle(download))
+                    if(candidate.PluginLink&&candidate.Password.Length>0)
+                    {
+                        EnsureServerDownloadSpace(downloads,pluginRoot,new FileInfo(download).Length);
+                        PasswordZip.ExtractDll(download,extracted,candidate.Password,ModUpdateFiles.MaximumBytes,token);
+                    }
+                    else if(ContainsBundle(download))
                     {
                         long expanded;using(var stream=File.OpenRead(download))using(var archive=new ZipArchive(stream,ZipArchiveMode.Read))expanded=archive.Entries.Sum(e=>e.Length);
                         if(expanded>1024L*1024*1024)throw new InvalidDataException("This package is too large for automatic installation.");
@@ -748,4 +755,153 @@ namespace KellysJOINCHECK
     }
 }
 
+namespace KellysJOINCHECK
+{
+    // The password-protected, single-DLL GitHub release form used by the Su-33M.
+    // WinZip AE-2 authenticates the compressed data before we extract any bytes.
+    internal static class PasswordZip
+    {
+        internal static void ExtractDll(string source, string destination, string password, long limit, CancellationToken token)
+        {
+            using var file = File.OpenRead(source);
+            using var reader = new BinaryReader(file);
+            if (file.Length < 22 || file.Length > limit) throw Invalid();
+            long directoryEnd = FindEnd(reader);
+            file.Position = directoryEnd + 4;
+            if (reader.ReadUInt16() != 0 || reader.ReadUInt16() != 0) throw Invalid();
+            int localCount = reader.ReadUInt16(), count = reader.ReadUInt16();
+            long directorySize = reader.ReadUInt32(), directoryOffset = reader.ReadUInt32();
+            if (localCount != count || count < 1 || count > 256 || directoryOffset + directorySize != directoryEnd) throw Invalid();
+            file.Position = directoryOffset;
+            long payloadOffset = -1, packed = 0, expanded = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (file.Position + 46 > directoryEnd || reader.ReadUInt32() != 0x02014b50) throw Invalid();
+                file.Position += 4;
+                int flags = reader.ReadUInt16(), method = reader.ReadUInt16();
+                file.Position += 8;
+                long compressed = reader.ReadUInt32(), length = reader.ReadUInt32();
+                int nameLength = reader.ReadUInt16(), extraLength = reader.ReadUInt16(), commentLength = reader.ReadUInt16();
+                if (reader.ReadUInt16() != 0) throw Invalid();
+                file.Position += 6;
+                long local = reader.ReadUInt32();
+                long next = file.Position + nameLength + extraLength + commentLength;
+                if (next > directoryEnd || nameLength < 1 || nameLength > 1024) throw Invalid();
+                byte[] name = Exact(reader, nameLength);
+                if (Encoding.UTF8.GetString(name).EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (payloadOffset >= 0 || method != 99 || (flags & 1) == 0
+                        || compressed < 28 || compressed > limit || length < 1 || length > limit
+                        || !AesDeflate(Exact(reader, extraLength))) throw Invalid();
+                    payloadOffset = LocalPayload(reader, local, name, directoryOffset);
+                    packed = compressed;
+                    expanded = length;
+                }
+                file.Position = next;
+            }
+            if (file.Position != directoryEnd || payloadOffset < 0 || payloadOffset + packed > directoryOffset) throw Invalid();
+            file.Position = payloadOffset;
+            var salt = Exact(reader, 16);
+            var verifier = Exact(reader, 2);
+            using var keys = new Rfc2898DeriveBytes(Encoding.UTF8.GetBytes(password), salt, 1000, HashAlgorithmName.SHA1);
+            byte[] encryptionKey = keys.GetBytes(32), authKey = keys.GetBytes(32);
+            if (!Equal(verifier, keys.GetBytes(2))) throw Invalid();
+            byte[] data = Exact(reader, checked((int)packed - 28)), authenticationCode = Exact(reader, 10);
+            using var hmac = new HMACSHA1(authKey);
+            if (!Equal(authenticationCode, hmac.ComputeHash(data))) throw Invalid();
+            using var aes = Aes.Create();
+            aes.Mode = CipherMode.ECB;
+            aes.Padding = PaddingMode.None;
+            aes.Key = encryptionKey;
+            using var encrypt = aes.CreateEncryptor();
+            byte[] counters = new byte[65536], keystream = new byte[counters.Length];
+            uint nonce = 1;
+            for (int offset = 0; offset < data.Length; offset += counters.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int bytes = Math.Min(counters.Length, data.Length - offset);
+                int blockBytes = (bytes + 15) / 16 * 16;
+                for (int block = 0; block < blockBytes; block += 16, nonce++)
+                {
+                    counters[block] = (byte)nonce;
+                    counters[block + 1] = (byte)(nonce >> 8);
+                    counters[block + 2] = (byte)(nonce >> 16);
+                    counters[block + 3] = (byte)(nonce >> 24);
+                }
+                if (encrypt.TransformBlock(counters, 0, blockBytes, keystream, 0) != blockBytes) throw Invalid();
+                for (int i = 0; i < bytes; i++) data[offset + i] ^= keystream[i];
+            }
+            using var compressedStream = new MemoryStream(data, false);
+            using var inflater = new DeflateStream(compressedStream, CompressionMode.Decompress);
+            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            long written = 0;
+            int read;
+            while ((read = inflater.Read(keystream, 0, keystream.Length)) > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                if ((written += read) > expanded) throw Invalid();
+                output.Write(keystream, 0, read);
+            }
+            if (written != expanded) throw Invalid();
+            output.Flush(true);
+        }
 
+        private static long FindEnd(BinaryReader reader)
+        {
+            var file = reader.BaseStream;
+            long start = Math.Max(0, file.Length - (22 + ushort.MaxValue));
+            file.Position = start;
+            byte[] tail = Exact(reader, (int)(file.Length - start));
+            for (int i = tail.Length - 22; i >= 0; i--)
+                if (tail[i] == 0x50 && tail[i + 1] == 0x4b && tail[i + 2] == 5 && tail[i + 3] == 6
+                    && i + 22 + Word(tail, i + 20) == tail.Length) return start + i;
+            throw Invalid();
+        }
+
+        private static long LocalPayload(BinaryReader reader, long offset, byte[] name, long end)
+        {
+            var file = reader.BaseStream;
+            file.Position = offset;
+            if (offset + 30 > end || reader.ReadUInt32() != 0x04034b50) throw Invalid();
+            file.Position += 2;
+            if ((reader.ReadUInt16() & 1) == 0 || reader.ReadUInt16() != 99) throw Invalid();
+            file.Position += 16;
+            int nameLength = reader.ReadUInt16(), extraLength = reader.ReadUInt16();
+            if (offset + 30 + nameLength + extraLength > end || nameLength != name.Length
+                || !Equal(name, Exact(reader, nameLength)) || !AesDeflate(Exact(reader, extraLength))) throw Invalid();
+            return file.Position;
+        }
+
+        private static bool AesDeflate(byte[] extra)
+        {
+            for (int i = 0; i + 4 <= extra.Length;)
+            {
+                int code = Word(extra, i), length = Word(extra, i + 2);
+                i += 4;
+                if (i + length > extra.Length) return false;
+                if (code == 0x9901)
+                    return length == 7 && Word(extra, i) == 2 && extra[i + 2] == 'A' && extra[i + 3] == 'E'
+                        && extra[i + 4] == 3 && Word(extra, i + 5) == 8;
+                i += length;
+            }
+            return false;
+        }
+
+        private static int Word(byte[] bytes, int index) => bytes[index] | bytes[index + 1] << 8;
+        private static byte[] Exact(BinaryReader reader, int length)
+        {
+            var bytes = reader.ReadBytes(length);
+            if (bytes.Length != length) throw Invalid();
+            return bytes;
+        }
+        private static bool Equal(byte[] expected, byte[] actual)
+        {
+            if (expected.Length > actual.Length) return false;
+            int difference = 0;
+            for (int i = 0; i < expected.Length; i++) difference |= expected[i] ^ actual[i];
+            return difference == 0;
+        }
+        private static InvalidDataException Invalid() =>
+            new InvalidDataException("Could not verify the password-protected ZIP. Visit GitHub.");
+    }
+}

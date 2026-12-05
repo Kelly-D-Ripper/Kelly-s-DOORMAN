@@ -28,6 +28,7 @@ internal static class Program
         AddonRemovalChecks.Run(Check,args[1]);
         HostModLinkChecks.Run(Check);
         SevenZipChecks.Run(Check);
+        PasswordZipChecks.Run(Check);
         HostPluginChecks.Run(Check);
         HostExtrasChecks.Run(Check);
         var updateKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
