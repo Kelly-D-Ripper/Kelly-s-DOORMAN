@@ -98,12 +98,51 @@ namespace KellysJOINCHECK
             // still requires recovery because files cannot be replaced atomically
             // as one group; callers must block temporary server selection.
             var pending=ModUpdateFiles.ReadPending(updateRoot,pluginRoot);
+            if(CancelUpdatesForRenamedPlugins(pending,pluginRoot,log))
+                pending=ModUpdateFiles.ReadPending(updateRoot,pluginRoot);
             ModUpdateFiles.VerifyPending(pending,pluginRoot);
             StandaloneBundleUpdates.VerifyPending(contentRoot,pluginRoot);
             ModUpdateFiles.CheckPackageConflicts(pending,StandaloneBundleUpdates.Pending(contentRoot,pluginRoot));
             if(!ApplyPending(updateRoot,pluginRoot,configRoot,log))
                 throw new InvalidDataException("A plugin update did not complete; content updates were not applied.");
             StandaloneBundleUpdates.Apply(contentRoot,pluginRoot,log);
+        }
+
+        private static bool CancelUpdatesForRenamedPlugins(PendingModUpdate[] pending,string pluginRoot,Action<string> log)
+        {
+            // Another installer can replace a versioned DLL at a different path.
+            // Retire only unstarted updates whose old target disappeared and whose
+            // exact plugin identity now exists unambiguously somewhere else.
+            var moved=pending.Where(p=>p.State=="pending"&&!p.Install&&!p.Package)
+                .Where(p=>
+                {
+                    var target=ModUpdateFiles.Within(pluginRoot,p.Target);
+                    return !File.Exists(target)&&!Directory.Exists(target);
+                }).ToArray();
+            if(moved.Length==0)return false;
+            var installed=ReadInstalled(pluginRoot).Plugins.ToLookup(p=>p.Id,StringComparer.Ordinal);
+            bool cancelled=false;
+            foreach(var plan in moved)
+            {
+                var matches=installed[plan.Plugin].Take(2).ToArray();
+                var target=ModUpdateFiles.Within(pluginRoot,plan.Target);
+                if(matches.Length!=1||matches[0].Error.Length!=0||!File.Exists(matches[0].Path)
+                    ||matches[0].Path.Equals(target,StringComparison.OrdinalIgnoreCase)
+                    ||File.Exists(target)||Directory.Exists(target))continue;
+                var receipt=ModUpdateFiles.Within(plan.Job,"plan.json");
+                var current=UpdateJson.ReadFile<PendingModUpdate>(receipt);
+                current.Validate();
+                if(current.State!="pending"||current.Target!=plan.Target||current.Plugin!=plan.Plugin
+                    ||current.OldHash!=plan.OldHash||current.NewHash!=plan.NewHash)continue;
+                current.State="cancelled";
+                current.Message="Skipped the old update for "+Diagnostics.Clean(plan.Plugin)
+                    +" because that plugin is already installed at "+Diagnostics.Clean(Path.GetFileName(matches[0].Path))
+                    +". The queued download was retained.";
+                UpdateJson.Save(receipt,current);
+                log(current.Message);
+                cancelled=true;
+            }
+            return cancelled;
         }
 
         private static Selection ReadSelection(string configRoot,Action<string> log)

@@ -11,7 +11,7 @@ namespace KellysJOINCHECK
 {
     internal static class SelfUpdateRelease
     {
-        internal const string Repository="Kelly-D-Ripper/Kelly-s-DOORMAN",Installed="2.0.0-rc.38";
+        internal const string Repository="Kelly-D-Ripper/Kelly-s-DOORMAN",Installed="2.0.0-rc.39";
         // Historical RC tags append a build label, which is not the RC number.
         internal static string Comparable(string? tag)
         {

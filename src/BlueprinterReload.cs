@@ -19,6 +19,7 @@ namespace KellysJOINCHECK
         // Only builds whose startup and prefab-allocation contracts have been audited.
         private const string LoaderHash201="A2CEC71BDA003824695B5C5B55879A50C4DAD579A5597C795600428636F1F7EC";
         private const string LoaderHash211="2DBC8E40FEF56BEA9A0FC2C0242614642C2A832C8062673E50FF47F677D44FE2";
+        private const string LoaderHash212="2313A784CF0C9696755F7750FCB5B84595E2D73B74860563D54368E61C03DADE";
         private static BlueprinterReload? instance;
         private readonly Action<string> log;
         private readonly Func<ModProfile> profile;
@@ -56,7 +57,7 @@ namespace KellysJOINCHECK
                 using(var sha=SHA256.Create()) using(var stream=File.OpenRead(info.Location))
                 {
                     var hash=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
-                    if(hash!=LoaderHash201 && hash!=LoaderHash211) throw new InvalidOperationException("This Blueprinter build needs a reload adapter update.");
+                    if(hash!=LoaderHash201 && hash!=LoaderHash211 && hash!=LoaderHash212) throw new InvalidOperationException("This Blueprinter build needs a reload adapter update.");
                 }
                 plugin=info.Instance; assembly=plugin.GetType().Assembly; GameVersion=(string)Get(plugin,"GameVersion");
                 registryType=assembly.GetType("Blueprinter.BundleRegistry",true); runnerType=assembly.GetType("Blueprinter.PatchRunner",true);

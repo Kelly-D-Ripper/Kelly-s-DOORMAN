@@ -1,5 +1,11 @@
 # Kelly's DOORMAN 2.0
 
+## RC39 candidate
+
+- Setup mods recognises Shipyard's exact Blueprinter 2.1.2 build and follows its startup completion.
+- When another installer replaces a plugin under a new filename, startup can skip an unstarted update for the missing old filename. The installed DLL and cached download are retained.
+- Install the FULL package to update both the client and startup helper.
+
 ## RC38
 
 - **Setup mods** can now open a host-linked AES-256 ZIP containing one DLL, including the Su-33M release. The client checks the archive and verifies the DLL against the server before staging it.

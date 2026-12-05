@@ -14,6 +14,7 @@ internal static class StartupUpdatePreflightRegression
         try
         {
             CrossQueues(check,Path.Combine(root,"cross"));
+            RenamedPlugins(check,Path.Combine(root,"renamed"));
             MissingAndTransitive(check,Path.Combine(root,"missing"));
             SelectionChecks(check,Path.Combine(root,"selection"));
             SameQueue(check,Path.Combine(root,"queue"));
@@ -109,6 +110,43 @@ internal static class StartupUpdatePreflightRegression
         check(blocked&&ModUpdateFiles.Hash(plugin)==original&&File.ReadAllText(file)=="old","content updates stay queued when plugin preflight fails");
     }
     private static PendingModUpdate Receipt(PendingModUpdate plan)=>UpdateJson.ReadFile<PendingModUpdate>(Path.Combine(plan.Job,"plan.json"));
+    private static void RenamedPlugins(Action<bool,string> check,string root)
+    {
+        const string wrapper="Aryx_F16M_KingViper";
+        var tree=new Tree(root);
+        string old=tree.Installed(wrapper,"1.0.0");
+        var stale=tree.Update(wrapper,"1.2.4");
+        var unrelated=tree.Install("tests.independent","1.0");
+        string replacement=Path.Combine(tree.Plugins,"Aryx_F16M_KingViper_1.2.5.dll");
+        File.Delete(old);
+        Fixture(replacement,wrapper,"1.0.0",Array.Empty<string>());
+        string keptHash=ModUpdateFiles.Hash(replacement);
+        StartupUpdatePreflight.ApplyQueues(tree.Queue,Path.Combine(tree.Root,"content"),tree.Plugins,tree.Config,tree.Log.Add);
+        check(Receipt(stale).State=="cancelled"&&Receipt(unrelated).State=="complete"
+            &&ModUpdateFiles.Hash(replacement)==keptHash&&!File.Exists(old)
+            &&ModUpdateFiles.Hash(Path.Combine(stale.Job,"payload.bin"))==stale.NewHash,
+            "an older F-16 receipt for a vanished filename preserves the installed wrapper and lets unrelated work finish");
+
+        var unresolved=new Tree(root+"-unresolved");
+        string missing=unresolved.Installed(wrapper,"1.0.0");
+        var pending=unresolved.Update(wrapper,"1.2.4");
+        File.Delete(missing);
+        CheckBlocked("a missing plugin with no verified alternate is kept for recovery");
+        Fixture(Path.Combine(unresolved.Plugins,"one.dll"),wrapper,"1.0.0",Array.Empty<string>());
+        Fixture(Path.Combine(unresolved.Plugins,"two.dll"),wrapper,"1.0.0",Array.Empty<string>());
+        CheckBlocked("duplicate alternate DLLs cannot retire an update");
+        File.Delete(Path.Combine(unresolved.Plugins,"two.dll"));
+        pending.State="applying";
+        UpdateJson.Save(Path.Combine(pending.Job,"plan.json"),pending);
+        CheckBlocked("a partially applied transaction remains available for recovery");
+        void CheckBlocked(string reason)
+        {
+            bool blocked=false;
+            try { StartupUpdatePreflight.ApplyQueues(unresolved.Queue,Path.Combine(unresolved.Root,"content"),unresolved.Plugins,unresolved.Config,unresolved.Log.Add); }
+            catch(IOException) { blocked=true; }
+            check(blocked&&Receipt(pending).State==pending.State,reason);
+        }
+    }
     private static void MissingAndTransitive(Action<bool,string> check,string root)
     {
         var tree=new Tree(root);string target=tree.Installed("tests.a","1.0");string before=ModUpdateFiles.Hash(target);

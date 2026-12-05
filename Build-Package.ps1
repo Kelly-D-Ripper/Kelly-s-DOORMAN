@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $version = '2.0.0'
 $serverVersion = '1.2.0'
-$packageVersion = '2.0.0-rc.38'
+$packageVersion = '2.0.0-rc.39'
 # Release candidates label the SERVER package with the same RC suffix.
 $serverPackage = $serverVersion + $(if ($packageVersion -match '(-rc\.\d+)$') { $Matches[1] } else { '' })
 if (!(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src\SelfUpdateRelease.cs') -Raw).Contains('Installed="'+$packageVersion+'"')) { throw 'Set SelfUpdateRelease.Installed to the package version before building.' }
@@ -144,7 +144,7 @@ $record = [ordered]@{
     blueprinterValidationPath=$BlueprinterPath
     databaseImpact='none'
     candidateConfigurationImpact='Opt-in server map setup queues verified loaders and map files for restart; replaced files retain rollback copies. Ironjaw may install its bundled missions and create its own configs according to that mod. Existing DOORMAN configs and saved lists remain intact. Database impact: none. No live installation, server restart or publication.'
-    candidateRegression='rc.38: Setup mods accepts authenticated AES-256 ZIP releases containing one server-listed DLL. Server 1.2.0 and restart helpers retain the reviewed RC37 binaries.'
+    candidateRegression='rc.39: Shipyard Blueprinter 2.1.2 startup contract and recovery from stale updates after another installer renames a plugin DLL. Server 1.2.0 and the restart launcher retain the reviewed RC38 binaries.'
     candidateInGameAcceptance='Automated checks run during build. In-game, live download and multiplayer acceptance are recorded separately. The build itself does not install, restart or publish anything.'
     configurationImpact='Existing configs and saved lists are preserved. The opt-in self-update adds a receipt and client backup under BepInEx/cache. Database impact is none.'
     regressionChecks=[int]$match.Groups[1].Value
